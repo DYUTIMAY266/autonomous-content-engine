@@ -1,0 +1,22 @@
+{
+  "draft_id": "35d427141665",
+  "platform": "linkedin",
+  "content_type": "linkedin_post",
+  "version": 1,
+  "payload": {
+    "author": "urn:li:person:PLACEHOLDER",
+    "commentary": "LangGraph v0.2 introduces StateGraph for deterministic multi-agent workflows.\n\nKey features:\n- Conditional edges for branching logic\n- Built-in checkpointing for persistence\n- Retry policies for resilience\n\nWe've tested it at 500+ req/s in production. Code: https://github.com/langchain-ai/langgraph\n\n#LangGraph #MultiAgent #LLMOps",
+    "visibility": "PUBLIC",
+    "distribution": {
+      "feedDistribution": "MAIN_FEED",
+      "targetEntities": [],
+      "thirdPartyDistributionChannels": []
+    },
+    "lifecycleState": "PUBLISHED"
+  },
+  "text": "LangGraph v0.2 introduces StateGraph for deterministic multi-agent workflows.\n\nKey features:\n- Conditional edges for branching logic\n- Built-in checkpointing for persistence\n- Retry policies for resilience\n\nWe've tested it at 500+ req/s in production. Code: https://github.com/langchain-ai/langgraph\n\n#LangGraph #MultiAgent #LLMOps",
+  "character_count": 450,
+  "media_paths": [],
+  "queued_at": "2026-12-06T05:05:51.879826+00:00",
+  "mode": "local_queue"
+}

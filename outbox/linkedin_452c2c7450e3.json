@@ -1,0 +1,22 @@
+{
+  "draft_id": "452c2c7450e3",
+  "platform": "linkedin",
+  "content_type": "linkedin_post",
+  "version": 1,
+  "payload": {
+    "author": "urn:li:person:PLACEHOLDER",
+    "commentary": "\ud83d\ude80 LangGraph vs AutoGen vs CrewAI: Choosing the right multi-agent framework\n\nAfter building production systems with all three, here's my breakdown:\n\n\ud83d\udd39 LangGraph: Stateful, deterministic, perfect for workflows with clear steps\n\ud83d\udd39 AutoGen: Conversational, flexible, great for open-ended problem solving\n\ud83d\udd39 CrewAI: High-level, fast to prototype, but less control over execution\n\nKey insight: Match the framework to your control needs, not just hype.\n\n#AIAgents #LangGraph #AutoGen #CrewAI #MultiAgentSystems",
+    "visibility": "PUBLIC",
+    "distribution": {
+      "feedDistribution": "MAIN_FEED",
+      "targetEntities": [],
+      "thirdPartyDistributionChannels": []
+    },
+    "lifecycleState": "PUBLISHED"
+  },
+  "text": "\ud83d\ude80 LangGraph vs AutoGen vs CrewAI: Choosing the right multi-agent framework\n\nAfter building production systems with all three, here's my breakdown:\n\n\ud83d\udd39 LangGraph: Stateful, deterministic, perfect for workflows with clear steps\n\ud83d\udd39 AutoGen: Conversational, flexible, great for open-ended problem solving\n\ud83d\udd39 CrewAI: High-level, fast to prototype, but less control over execution\n\nKey insight: Match the framework to your control needs, not just hype.\n\n#AIAgents #LangGraph #AutoGen #CrewAI #MultiAgentSystems",
+  "character_count": 580,
+  "media_paths": [],
+  "queued_at": "2026-12-06T04:48:12.431431+00:00",
+  "mode": "local_queue"
+}

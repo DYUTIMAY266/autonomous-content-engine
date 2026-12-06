@@ -1,0 +1,22 @@
+{
+  "draft_id": "17d2733961b9",
+  "platform": "linkedin",
+  "content_type": "linkedin_post",
+  "version": 1,
+  "payload": {
+    "author": "urn:li:person:PLACEHOLDER",
+    "commentary": "Flow matching for language models shifts the paradigm from next-token prediction to continuous vector field transport. Instead of discrete autoregressive sampling, you learn a time-dependent velocity field v_t(x) that pushes noise toward data along probability paths.\n\nThe architecture: a transformer backbone (typically encoder-decoder or decoder-only with time conditioning) predicts the velocity at each timestep. Training uses the conditional flow matching loss \u2014 regressing to the optimal transport map between Gaussian noise and your text embeddings. No adversarial training, no diffusion noise schedules.\n\nKey trade-off: you gain parallel sampling (all tokens at once via ODE solvers like Dormand-Prince) but lose the exact likelihood computation of autoregressive models. In practice, 10-50 NFE (function evaluations) gets you competitive perplexity on benchmarks like WikiText-103.\n\nHugging Face's `transformers` + `accelerate` makes this tractable: wrap your model with a time-embedding MLP, use `torchdiffeq` for the ODE solver, and distribute with FSDP. The main engineering headache? Memory \u2014 you're backpropagating through the ODE solver. Gradient checkpointing the solver steps is non-negotiable for >1B params.\n\nCode pattern: `velocity = model(noisy_embeddings, timesteps)` \u2192 `loss = F.mse_loss(velocity, target_velocity)` \u2192 `odeint(model, noise, t_span)` for sampling.\n\nWhat's your bottleneck \u2014 solver stiffness at high guidance scales, or the discrete-to-continuous embedding mismatch?",
+    "visibility": "PUBLIC",
+    "distribution": {
+      "feedDistribution": "MAIN_FEED",
+      "targetEntities": [],
+      "thirdPartyDistributionChannels": []
+    },
+    "lifecycleState": "PUBLISHED"
+  },
+  "text": "Flow matching for language models shifts the paradigm from next-token prediction to continuous vector field transport. Instead of discrete autoregressive sampling, you learn a time-dependent velocity field v_t(x) that pushes noise toward data along probability paths.\n\nThe architecture: a transformer backbone (typically encoder-decoder or decoder-only with time conditioning) predicts the velocity at each timestep. Training uses the conditional flow matching loss \u2014 regressing to the optimal transport map between Gaussian noise and your text embeddings. No adversarial training, no diffusion noise schedules.\n\nKey trade-off: you gain parallel sampling (all tokens at once via ODE solvers like Dormand-Prince) but lose the exact likelihood computation of autoregressive models. In practice, 10-50 NFE (function evaluations) gets you competitive perplexity on benchmarks like WikiText-103.\n\nHugging Face's `transformers` + `accelerate` makes this tractable: wrap your model with a time-embedding MLP, use `torchdiffeq` for the ODE solver, and distribute with FSDP. The main engineering headache? Memory \u2014 you're backpropagating through the ODE solver. Gradient checkpointing the solver steps is non-negotiable for >1B params.\n\nCode pattern: `velocity = model(noisy_embeddings, timesteps)` \u2192 `loss = F.mse_loss(velocity, target_velocity)` \u2192 `odeint(model, noise, t_span)` for sampling.\n\nWhat's your bottleneck \u2014 solver stiffness at high guidance scales, or the discrete-to-continuous embedding mismatch?",
+  "character_count": 1847,
+  "media_paths": [],
+  "queued_at": "2026-12-05T15:06:27.651973+00:00",
+  "mode": "local_queue"
+}
