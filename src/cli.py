@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Content Engine V1 — CLI Inspector & Exporter
 
