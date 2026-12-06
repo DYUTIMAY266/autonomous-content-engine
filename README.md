@@ -1,24 +1,51 @@
 # Content Engine V1
 
-Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts. Built for daily scheduled execution via Hermes or Windows Task Scheduler.
+[![CI](https://github.com/DYUTIMAY266/autonomous-content-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/DYUTIMAY266/autonomous-content-engine/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
+
+Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts — 155 offline tests, SQLite 7-day deduplication, LangGraph orchestration.
+
+---
+
+## Visual Proof
+
+### CLI Dry-Run + Test Suite
+![CLI Dry-Run Preview](docs/assets/cli-run-preview.svg)
+
+### Sample Output: LinkedIn Draft + Deterministic Critic Scores
+![Sample Output Card](docs/assets/sample-output-card.svg)
 
 ---
 
 ## Architecture
 
 ```mermaid
-graph LR
-    R[Researcher<br/>HN/ArXiv/HF/RSS] --> S[Supervisor<br/>7-day Dedup]
-    S --> C[Creator<br/>LinkedIn/X Drafts]
-    C --> T[Critic<br/>Deterministic + LLM]
-    T -->|pass| P[Publisher<br/>Local Queue / Live]
-    T -->|fail ×2| F[FAILED_CRITIQUE<br/>END]
-    P --> V[Verifier<br/>HTTP + DOM Check]
-    V --> DB[(SQLite Ledger)]
-    S --> DB
-    C --> DB
-    T --> DB
-    P --> DB
+flowchart LR
+    subgraph Ingestion[Ingestion]
+        HN[Hacker News]
+        AX[ArXiv]
+        HF[Hugging Face Papers]
+        RSS[RSS / Blogs]
+    end
+
+    Ingestion --> Dedup[7-Day SQLite Dedup<br/>content_hash + URL/title window]
+
+    Dedup --> Planner[LangGraph Planner<br/>TrendBrief → ContentPlan]
+    Planner --> Drafter[LangGraph Drafter<br/>LinkedIn / X Drafts]
+
+    Drafter --> Critic[Deterministic Critic<br/>Anti-Slop + Factuality Gate]
+    Critic -->|pass| Pub[Publisher<br/>local_queue / live API]
+    Critic -->|fail ×2| Fail[FAILED_CRITIQUE<br/>END]
+
+    Pub --> Verify[Verifier<br/>HTTP + DOM Check]
+    Verify --> DB[(SQLite Ledger<br/>runs, drafts, receipts)]
+
+    Dedup --> DB
+    Planner --> DB
+    Drafter --> DB
+    Critic --> DB
+    Pub --> DB
 ```
 
 **Key Properties:**
@@ -33,13 +60,13 @@ graph LR
 ## Quickstart (3 Commands)
 
 ```bash
-# Install dependencies
+# 1. Install dependencies (uv-managed, Python 3.11+)
 uv sync
 
-# Configure environment
+# 2. Configure environment (optional for dry-run)
 cp .env.example .env
 
-# Run end-to-end dry-run (no API keys needed)
+# 3. Run end-to-end dry-run (zero API keys needed)
 uv run python -m src.graph.workflow --dry-run
 ```
 
@@ -152,6 +179,9 @@ uv run python -m src.graph.workflow --dry-run
 content-engine-v1/
 ├── .github/workflows/ci.yml      # GitHub Actions CI
 ├── config/voice.md               # Voice & style specification
+├── docs/assets/                  # Visual assets for README
+│   ├── cli-run-preview.svg
+│   └── sample-output-card.svg
 ├── examples/                     # Sanitized sample outputs
 │   ├── sample_linkedin_post.json
 │   └── sample_x_thread.json
@@ -276,7 +306,7 @@ hermes skill install skills/content-engine-operator
 
 ## Development Notes
 
-- **Python 3.12+**, managed by `uv`
+- **Python 3.11+**, managed by `uv`
 - **Pydantic v2** for all schemas (strict, frozen, extra='forbid')
 - **LangGraph** for workflow orchestration
 - **LiteLLM** proxy for multi-provider LLM access (Gemini, Groq, NVIDIA, OpenRouter)
