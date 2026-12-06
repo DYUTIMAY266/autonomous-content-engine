@@ -1,0 +1,37 @@
+{
+  "draft_id": "26e7bd61b1d7",
+  "platform": "x",
+  "content_type": "x_thread",
+  "version": 1,
+  "tweets": [
+    {
+      "index": 0,
+      "text": "1/5 Training a language flow model from scratch requires rethinking the transformer stack. Hugging Face's ecosystem (transformers, accelerate, peft) provides the primitives \u2014 but the architecture choices are yours.",
+      "character_count": 214
+    },
+    {
+      "index": 1,
+      "text": "Flow models replace next-token prediction with continuous normalizing flows. Instead of discrete logits, you model a vector field v_\u03b8(z,t) that transports noise to data. Training = matching velocity fields via flow matching loss.",
+      "character_count": 229
+    },
+    {
+      "index": 2,
+      "text": "Key architectural shift: your backbone predicts velocities, not probabilities. Use a time-conditioned DiT (Diffusion Transformer) or U-Net with adaptive layer norm. RoPE + SwiGLU + RMSNorm still apply \u2014 but output dim = hidden dim, not vocab size.",
+      "character_count": 247
+    },
+    {
+      "index": 3,
+      "text": "Scaling laws differ from LLMs. Flow matching converges in fewer steps but each step is heavier (ODE solver). Empirically: 1B-param flow model \u2248 3B-param autoregressive for perplexity on OpenWebText, at 2-3x training FLOPs.",
+      "character_count": 222
+    },
+    {
+      "index": 4,
+      "text": "Practical stack: `accelerate` for FSDP/DeepSpeed, `peft` for LoRA on the velocity head, `datasets` for streaming. Checkpoint the ODE solver state (not just weights) for exact resume. No teacher forcing \u2014 just simulate the flow.",
+      "character_count": 227
+    }
+  ],
+  "total_tweets": 5,
+  "total_characters": 1139,
+  "queued_at": "2026-12-05T15:06:27.659612+00:00",
+  "mode": "local_queue"
+}

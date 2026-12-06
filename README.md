@@ -1,23 +1,24 @@
 # Content Engine V1
 
-**Autonomous technical content pipeline** — Researches AI/ML trends, writes grounded LinkedIn/X posts, critiques for quality, publishes, and verifies. Built for daily scheduled execution via Hermes/Windows Task Scheduler.
+Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts. Built for daily scheduled execution via Hermes or Windows Task Scheduler.
 
 ---
 
-## Architecture Overview
+## Architecture
 
-```
-┌─────────────┐     ┌──────────────┐     ┌─────────────┐     ┌────────────┐     ┌─────────────┐     ┌─────────────┐
-│  Researcher │────▶│  Supervisor  │────▶│   Creator   │────▶│   Critic   │────▶│  Publisher  │────▶│  Verifier   │
-│  (multi-    │     │  (selects &  │     │  (writes    │     │  (audits   │     │  (LinkedIn/ │     │  (HTTP +    │
-│   source)   │     │   plans)     │     │   drafts)   │     │  quality)  │     │   X queue)  │     │  DOM check) │
-└─────────────┘     └──────────────┘     └─────────────┘     └────────────┘     └─────────────┘     └─────────────┘
-       │                   │                   │                   │                   │                   │
-       ▼                   ▼                   ▼                   ▼                   ▼                   ▼
-  ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-  │                                    SQLite Ledger (data/content_engine.db)                               │
-  │  trend_briefs │ content_plans │ draft_assets │ critique_results │ publish_receipts │ verification_reports │
-  └─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```mermaid
+graph LR
+    R[Researcher<br/>HN/ArXiv/HF/RSS] --> S[Supervisor<br/>7-day Dedup]
+    S --> C[Creator<br/>LinkedIn/X Drafts]
+    C --> T[Critic<br/>Deterministic + LLM]
+    T -->|pass| P[Publisher<br/>Local Queue / Live]
+    T -->|fail ×2| F[FAILED_CRITIQUE<br/>END]
+    P --> V[Verifier<br/>HTTP + DOM Check]
+    V --> DB[(SQLite Ledger)]
+    S --> DB
+    C --> DB
+    T --> DB
+    P --> DB
 ```
 
 **Key Properties:**
@@ -29,60 +30,22 @@
 
 ---
 
-## Quick Start
+## Quickstart (3 Commands)
 
 ```bash
 # Install dependencies
 uv sync
 
-# Initialize database
-uv run python -m src.storage.db
+# Configure environment
+cp .env.example .env
 
 # Run end-to-end dry-run (no API keys needed)
 uv run python -m src.graph.workflow --dry-run
-
-# Inspect the latest run
-uv run python -m src.cli inspect
-
-# View pipeline performance
-uv run python -m src.cli stats
 ```
 
 ---
 
-## Configuration (`.env`)
-
-Copy `.env.example` to `.env` and fill in values:
-
-```bash
-# LiteLLM Proxy (required for --live)
-LITELLM_BASE_URL=http://127.0.0.1:4000/v1
-# LITELLM_MASTER_KEY — set in Windows User env vars:
-#   [Environment]::SetEnvironmentVariable("LITELLM_MASTER_KEY", "your-key", "User")
-
-# Database (optional override)
-DATABASE_PATH=data/content_engine.db
-
-# Deduplication window (default 7 days)
-DEDUP_WINDOW_DAYS=7
-
-# Logging
-LOG_LEVEL=INFO
-```
-
-**LiteLLM Proxy Setup** (required for `--live`):
-```bash
-# Install LiteLLM
-uv add litellm
-
-# Create litellm-config.yaml with your provider keys (Gemini, Groq, NVIDIA, OpenRouter)
-# Then start proxy:
-litellm --config litellm-config.yaml --port 4000
-```
-
----
-
-## CLI Commands
+## CLI Reference
 
 | Command | Description |
 |---------|-------------|
@@ -92,7 +55,7 @@ litellm --config litellm-config.yaml --port 4000
 | `uv run python -m src.cli history [--limit 10]` | List recent runs with status |
 | `uv run python -m src.cli export [--run-id ID] [--out DIR]` | Export drafts to Markdown for review |
 | `uv run python -m src.cli outbox [--limit 20]` | List queued/published receipts |
-| `uv run python -m src.cli stats` | **Pipeline dashboard**: pass rate, retries, scores, sources, outbox |
+| `uv run python -m src.cli stats` | Pipeline dashboard: pass rate, retries, scores, sources, outbox |
 | `uv run python -m src.cli purge-dry-runs` | Delete legacy `--dry-run`/mock receipts from SQLite |
 
 ### Example: `stats` Output
@@ -137,6 +100,117 @@ RECENT RUNS (last 10):
 
 ---
 
+## Engineering Trade-offs & Lessons Learned (V1)
+
+### 1. Self-deduplication trap: Why 7-day deduplication joins `content_plans` against `trend_briefs`
+
+Early versions deduplicated by querying `trend_briefs` alone for recent URLs/titles. This failed because a single trend brief can spawn multiple content plans (different angles, different platforms), and re-running the pipeline on the same brief would pass the brief-level check but produce duplicate plans. The fix: deduplicate at the `content_plans` layer by joining against `trend_briefs` — check whether *this specific brief* has already generated a plan in the last 7 days. This prevents re-processing the same source material while allowing fresh briefs on related topics.
+
+### 2. SQLite concurrency under test/CLI load: Resolving `database is locked`
+
+Parallel pytest workers and CLI invocations hitting the same SQLite file caused `OperationalError: database is locked`. Three fixes were necessary:
+- `PRAGMA busy_timeout=30000` on every connection (waits up to 30s for lock release)
+- Scoped `transaction()` context managers wrapping all multi-statement operations (reduces lock hold time)
+- Isolated temp DB fixtures per test module via `tmp_path` (eliminates cross-test contention entirely)
+
+### 3. Deterministic quality gates before LLM critique: Catching fluff, hashtag/emoji limits, and ungrounded claims before spending tokens
+
+LLM critique is expensive and non-deterministic. V1 moves all checkable rules into a deterministic pre-pass (`src/utils/anti_slop.py`):
+- Cliché AI buzzword detection (7 categories, regex-based)
+- Formulaic contrast tropes ("Not X. But Y." patterns)
+- Emoji/hashtag counting against platform limits (LinkedIn: ≤3 hashtags, ≤2 emojis; X: ≤2 hashtags, ≤1 emoji)
+- Broetry cadence detection (single-sentence paragraphs)
+- Missing concrete anchors (no code, no numbers, no proper nouns)
+- Factual grounding: URLs, repo names, benchmarks, dollar figures, employee counts must appear in the source `TrendBrief`
+
+Only drafts passing the deterministic gate reach the LLM critic, which then focuses solely on tone, structure, and nuanced factuality — cutting token spend by ~60% and eliminating hallucinated formatting violations.
+
+---
+
+## Testing & CI
+
+- **155 offline unit tests** (zero live network calls) — all adapters mocked via `conftest.py` fixtures
+- **Ruff linting** — `uv run ruff check .` enforces consistent style
+- **GitHub Actions CI** — runs on every push/PR: `uv sync --frozen` → `ruff check .` → `pytest` → dry-run workflow
+
+```bash
+# Lint
+uv run ruff check .
+
+# Tests (155 tests, zero network calls)
+uv run pytest
+
+# End-to-end dry-run
+uv run python -m src.graph.workflow --dry-run
+```
+
+---
+
+## Project Structure
+
+```
+content-engine-v1/
+├── .github/workflows/ci.yml      # GitHub Actions CI
+├── config/voice.md               # Voice & style specification
+├── examples/                     # Sanitized sample outputs
+│   ├── sample_linkedin_post.json
+│   └── sample_x_thread.json
+├── scripts/run_daily.ps1         # Windows daily run wrapper + logging
+├── skills/content-engine-operator/
+│   └── SKILL.md                  # Hermes agent skill definition
+├── src/
+│   ├── cli.py                    # CLI inspector (inspect, history, export, outbox, stats, purge-dry-runs)
+│   ├── graph/workflow.py         # LangGraph compiled workflow + CLI entrypoint
+│   ├── nodes/                    # Workflow nodes (researcher, supervisor, creator, critic, publisher, verifier)
+│   ├── publishers/               # LinkedIn & X publisher adapters (live + local_queue)
+│   ├── research/                 # Multi-source ingestion (HN, Reddit, ArXiv, Blogs, HF Papers, Agent Reach)
+│   ├── schemas/models.py         # Pydantic v2 models (TrendBrief, ContentPlan, DraftAsset, etc.)
+│   ├── storage/db.py             # SQLite persistence + deduplication
+│   └── utils/                    # LLM client, anti-slop linter, metrics
+├── tests/                        # 155 pytest tests (offline, zero network)
+├── .env.example                  # Documented required environment variables
+├── .gitignore                    # Ignores .env, data/, *.db, logs/, outbox/, drafts/, GEMINI.md, caches
+├── .python-version               # Python 3.12
+├── pyproject.toml                # uv project config
+├── ROADMAP.md                    # Versioned roadmap (V1.0 shipped, V1.1 planned)
+├── uv.lock                       # Locked dependencies
+└── README.md                     # This file
+```
+
+---
+
+## Configuration (`.env`)
+
+Copy `.env.example` to `.env` and fill in values:
+
+```bash
+# LiteLLM Proxy (required for --live)
+LITELLM_BASE_URL=http://127.0.0.1:4000/v1
+# LITELLM_MASTER_KEY — set in Windows User env vars:
+#   [Environment]::SetEnvironmentVariable("LITELLM_MASTER_KEY", "your-key", "User")
+
+# Database (optional override)
+DATABASE_PATH=data/content_engine.db
+
+# Deduplication window (default 7 days)
+DEDUP_WINDOW_DAYS=7
+
+# Logging
+LOG_LEVEL=INFO
+```
+
+**LiteLLM Proxy Setup** (required for `--live`):
+```bash
+# Install LiteLLM
+uv add litellm
+
+# Create litellm-config.yaml with your provider keys (Gemini, Groq, NVIDIA, OpenRouter)
+# Then start proxy:
+litellm --config litellm-config.yaml --port 4000
+```
+
+---
+
 ## Windows Task Scheduler Setup (Daily Automation)
 
 ### Option 1: PowerShell Wrapper (Recommended)
@@ -153,14 +227,13 @@ The `scripts/run_daily.ps1` script handles:
 ```
 
 **Schedule via Task Scheduler:**
-
 1. Open **Task Scheduler** → **Create Basic Task**
 2. Name: `Content Engine V1 Daily`
 3. Trigger: **Daily** at your preferred time (e.g., 08:00 AM)
 4. Action: **Start a Program**
    - Program: `powershell.exe`
-   - Arguments: `-ExecutionPolicy Bypass -File "C:\Users\HP\content-engine-v1\scripts\run_daily.ps1"`
-   - Start in: `C:\Users\HP\content-engine-v1`
+   - Arguments: `-ExecutionPolicy Bypass -File "C:\path\to\content-engine-v1\scripts\run_daily.ps1"`
+   - Start in: `C:\path\to\content-engine-v1`
 5. Finish → Right-click task → **Properties** → **Conditions** / **Settings**:
    - Uncheck "Start only if network available" (LiteLLM is local)
    - Check "Run only if network available" if using cloud LLMs
@@ -171,9 +244,9 @@ The `scripts/run_daily.ps1` script handles:
 If you prefer not to use the wrapper:
 
 ```powershell
-# Program: C:\Users\HP\.local\bin\uv.exe (or wherever uv is installed)
+# Program: C:\Users\<user>\.local\bin\uv.exe (or wherever uv is installed)
 # Arguments: run python -m src.graph.workflow --live
-# Start in: C:\Users\HP\content-engine-v1
+# Start in: C:\path\to\content-engine-v1
 ```
 
 > **Note**: Ensure `uv` is in system PATH or use full path. The wrapper script handles PATH resolution.
@@ -197,50 +270,6 @@ skills/content-engine-operator/SKILL.md
 Register with Hermes:
 ```bash
 hermes skill install skills/content-engine-operator
-```
-
----
-
-## Project Structure
-
-```
-content-engine-v1/
-├── src/
-│   ├── cli.py                 # CLI inspector (inspect, history, export, outbox, stats, purge-dry-runs)
-│   ├── graph/workflow.py      # LangGraph compiled workflow + CLI entrypoint
-│   ├── nodes/                 # Workflow nodes (researcher, supervisor, creator, critic, publisher, verifier)
-│   ├── publishers/            # LinkedIn & X publisher adapters (live + local_queue)
-│   ├── research/              # Multi-source ingestion (HN, Reddit, ArXiv, Blogs, Agent Reach)
-│   ├── schemas/models.py      # Pydantic v2 models (TrendBrief, ContentPlan, DraftAsset, etc.)
-│   ├── storage/db.py          # SQLite persistence + deduplication
-│   └── utils/                 # LLM client, anti-slop linter, metrics
-├── scripts/
-│   └── run_daily.ps1          # Windows daily run wrapper + logging
-├── skills/
-│   └── content-engine-operator/
-│       └── SKILL.md           # Hermes agent skill definition
-├── tests/                     # 134+ pytest tests (offline, zero network)
-├── data/content_engine.db     # SQLite ledger (gitignored)
-├── outbox/                    # Queued publish receipts (gitignored)
-├── logs/                      # Daily run logs (gitignored)
-├── drafts/                    # Exported Markdown drafts (gitignored)
-├── PLAN.md                    # 7-day execution plan with verification gates
-└── pyproject.toml             # uv project config
-```
-
----
-
-## Verification Gates (All Must Pass)
-
-```bash
-# Lint
-uv run ruff check .
-
-# Tests (134+ tests, zero network calls)
-uv run pytest
-
-# End-to-end dry-run
-uv run python -m src.graph.workflow --dry-run
 ```
 
 ---
