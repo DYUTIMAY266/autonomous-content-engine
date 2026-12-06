@@ -222,7 +222,8 @@ def trend_brief_exists(content_hash: str) -> bool:
 
 def trend_brief_dedup_check(source_url: str, title: str) -> bool:
     """
-    Check if a TrendBrief with the same source_url or title exists within the deduplication window.
+    Check if a TrendBrief with the same source_url or title exists within the deduplication window
+    AND has already been processed into a ContentPlan.
     Returns True if duplicate found (should skip), False if unique.
     Uses DEDUP_WINDOW_DAYS (default 7) from environment.
     """
@@ -232,9 +233,10 @@ def trend_brief_dedup_check(source_url: str, title: str) -> bool:
     with transaction() as conn:
         cursor = conn.execute(
             """
-            SELECT 1 FROM trend_briefs
-            WHERE (source_url = ? OR title = ?)
-            AND fetched_at >= ?
+            SELECT 1 FROM trend_briefs tb
+            JOIN content_plans cp ON cp.trend_brief_hash = tb.content_hash
+            WHERE (tb.source_url = ? OR tb.title = ?)
+            AND tb.fetched_at >= ?
             LIMIT 1
             """,
             (source_url, title, window_start),

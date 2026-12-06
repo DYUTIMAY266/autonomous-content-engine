@@ -1,0 +1,42 @@
+{
+  "draft_id": "4e5383d0b071",
+  "platform": "x",
+  "content_type": "x_thread",
+  "version": 1,
+  "tweets": [
+    {
+      "index": 0,
+      "text": "1/6 LangGraph's StateGraph, AutoGen's conversation loops, and CrewAI's role abstractions solve multi-agent orchestration differently. Here's the architectural breakdown.",
+      "character_count": 169
+    },
+    {
+      "index": 1,
+      "text": "LangGraph: StateGraph compiles to a DAG. Nodes = Python functions, edges = conditional routing. State passes by reference \u2014 deterministic, debuggable, testable. No hidden message passing.",
+      "character_count": 187
+    },
+    {
+      "index": 2,
+      "text": "AutoGen: Agents converse via chat history. UserProxyAgent executes code, AssistantAgent reasons. Flexible but non-deterministic \u2014 same prompt can yield different agent interaction sequences.",
+      "character_count": 190
+    },
+    {
+      "index": 3,
+      "text": "CrewAI: Wraps LangChain. Define Agent(role, goal, backstory), Task(description, agent), Crew(process=sequential|hierarchical). Fast to prototype, but abstraction leaks when you need custom control flow.",
+      "character_count": 202
+    },
+    {
+      "index": 4,
+      "text": "Trade-off: LangGraph = build the graph yourself (control). AutoGen = let agents negotiate (emergence). CrewAI = declare roles/tasks (speed). Pick based on failure mode tolerance.",
+      "character_count": 178
+    },
+    {
+      "index": 5,
+      "text": "Production pattern: LangGraph for RAG pipelines with fixed retrieval\u2192rerank\u2192generate steps. AutoGen for open-ended coding tasks. CrewAI for marketing content workflows with stable templates.",
+      "character_count": 190
+    }
+  ],
+  "total_tweets": 6,
+  "total_characters": 1116,
+  "queued_at": "2026-12-06T06:07:17.989269+00:00",
+  "mode": "local_queue"
+}

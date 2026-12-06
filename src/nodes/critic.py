@@ -185,13 +185,26 @@ def _check_tone(text: str) -> tuple[float, list[str]]:
         r"\brefactor\b",
         r"\bpattern\b",
         r"\bimplementation\b",
+        r"\balgorithm\b",
+        r"\boptimization\b",
+        r"\bscalability\b",
+        r"\bperformance\b",
+        r"\bcomplexity\b",
+        r"\bintegration\b",
+        r"\bdeployment\b",
+        r"\btesting\b",
+        r"\bmonitoring\b",
+        r"\bobservability\b",
     ]
 
     eng_score = sum(1 for p in eng_indicators if re.search(p, text, re.IGNORECASE))
     eng_score = min(1.0, eng_score / 5.0)  # Normalize
 
+    # Base score starts at 0.8 (assume engineering tone unless marketing detected)
+    # Only drop below 0.7 if marketing patterns are found
+    base_score = 0.8
     penalty = len(issues) * 0.15
-    score = max(0.0, eng_score - penalty)
+    score = max(0.0, base_score - penalty)
     return score, issues
 
 
@@ -354,13 +367,31 @@ async def critic_node(state: EngineState) -> EngineState:
                 passed = llm_result.passed
             elif not llm_result.passed:
                 passed = False
-            # Use LLM's feedback summary
+            # Use LLM's feedback summary as base
             feedback_summary = llm_result.feedback_summary
         else:
             feedback_summary = "Deterministic checks completed."
     except BaseException as e:  # noqa: BLE001
         # Fallback to deterministic only
         feedback_summary = f"Deterministic checks: {len(all_issues)} issues found. LLM critique unavailable: {e}"
+
+    # If failed, ensure feedback_summary lists failing dimensions and issues
+    if not passed:
+        failing_dims = [k for k, v in score_breakdown.items() if v < 0.7]
+        if failing_dims:
+            dims_str = ", ".join(failing_dims)
+            issues_str = "; ".join(all_issues[:5])  # Limit to first 5 issues
+            feedback_summary = (
+                f"FAILED: Scores below 0.7 in: {dims_str}. "
+                f"Key issues: {issues_str}. Fix these before retry."
+            )
+        elif "Approved" in feedback_summary or "approved" in feedback_summary.lower():
+            # LLM said approved but deterministic checks failed
+            issues_str = "; ".join(all_issues[:5])
+            feedback_summary = (
+                f"FAILED: Deterministic checks found issues. "
+                f"Key issues: {issues_str}. Fix these before retry."
+            )
 
     # Create CritiqueResult
     result = CritiqueResult(

@@ -22,7 +22,6 @@ from src.nodes.supervisor import supervisor_node
 from src.schemas.models import ContentPlan, EngineState, Platform, TrendBrief
 from src.storage import db
 from src.storage.db import (
-    get_connection,
     init_db,
     transaction,
     trend_brief_dedup_check,
@@ -602,6 +601,15 @@ class TestTopicDeduplication:
     def test_trend_brief_dedup_check_duplicate_url(self, temp_db, sample_trend_brief):
         """Same URL within window returns True (duplicate)."""
         upsert_trend_brief(sample_trend_brief)
+        # Also insert a content plan so dedup check finds it
+        sample_plan = ContentPlan(
+            trend_brief=sample_trend_brief,
+            angle="Test angle",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Point 1"],
+            priority=5,
+        )
+        upsert_content_plan(sample_plan)
 
         result = trend_brief_dedup_check(
             source_url=sample_trend_brief.source_url,
@@ -612,6 +620,15 @@ class TestTopicDeduplication:
     def test_trend_brief_dedup_check_duplicate_title(self, temp_db, sample_trend_brief):
         """Same title within window returns True (duplicate)."""
         upsert_trend_brief(sample_trend_brief)
+        # Also insert a content plan so dedup check finds it
+        sample_plan = ContentPlan(
+            trend_brief=sample_trend_brief,
+            angle="Test angle",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Point 1"],
+            priority=5,
+        )
+        upsert_content_plan(sample_plan)
 
         result = trend_brief_dedup_check(
             source_url="https://example.com/different-url",
@@ -621,9 +638,8 @@ class TestTopicDeduplication:
 
     def test_trend_brief_dedup_check_outside_window(self, temp_db, sample_trend_brief):
         """Same URL/title outside window returns False (not duplicate)."""
-        # Insert with old fetched_at (8 days ago)
-        conn = get_connection()
-        try:
+        # Insert with old fetched_at (8 days ago) AND a content plan
+        with transaction() as conn:
             old_date = (datetime.now(UTC) - timedelta(days=8)).isoformat()
             conn.execute(
                 """
@@ -649,9 +665,16 @@ class TestTopicDeduplication:
                     sample_trend_brief.model_dump_json(),
                 ),
             )
-            conn.commit()
-        finally:
-            conn.close()
+
+        # Insert content plan for the old trend brief
+        old_plan = ContentPlan(
+            trend_brief=sample_trend_brief,
+            angle="Old angle for testing",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Point 1"],
+            priority=5,
+        )
+        upsert_content_plan(old_plan)
 
         result = trend_brief_dedup_check(
             source_url=sample_trend_brief.source_url,
@@ -663,9 +686,8 @@ class TestTopicDeduplication:
         self, temp_db, sample_trend_brief, monkeypatch
     ):
         """DEDUP_WINDOW_DAYS environment variable changes the window."""
-        # Insert at 3 days ago
-        conn = get_connection()
-        try:
+        # Insert at 3 days ago with a content plan
+        with transaction() as conn:
             three_days_ago = (datetime.now(UTC) - timedelta(days=3)).isoformat()
             conn.execute(
                 """
@@ -691,9 +713,16 @@ class TestTopicDeduplication:
                     sample_trend_brief.model_dump_json(),
                 ),
             )
-            conn.commit()
-        finally:
-            conn.close()
+
+        # Insert content plan for the trend brief
+        plan = ContentPlan(
+            trend_brief=sample_trend_brief,
+            angle="Test angle",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Point 1"],
+            priority=5,
+        )
+        upsert_content_plan(plan)
 
         # Default window (7 days) - should be duplicate
         result_default = trend_brief_dedup_check(
@@ -722,8 +751,16 @@ class TestSupervisorDeduplication:
     @pytest.mark.asyncio
     async def test_supervisor_filters_duplicate_url(self, temp_db, sample_trend_brief):
         """supervisor_node skips trends with URL already in DB within window."""
-        # Pre-insert a trend brief
+        # Pre-insert a trend brief AND a content plan (required for dedup check)
         upsert_trend_brief(sample_trend_brief)
+        sample_plan = ContentPlan(
+            trend_brief=sample_trend_brief,
+            angle="Test angle",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Point 1"],
+            priority=5,
+        )
+        upsert_content_plan(sample_plan)
 
         # Create state with the SAME trend brief (duplicate URL)
         # NO DRY_RUN error - we want to test deduplication
@@ -760,6 +797,15 @@ class TestSupervisorDeduplication:
     ):
         """supervisor_node skips trends with title already in DB within window."""
         upsert_trend_brief(sample_trend_brief)
+        # Also insert a content plan so dedup check finds it
+        sample_plan = ContentPlan(
+            trend_brief=sample_trend_brief,
+            angle="Test angle",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Point 1"],
+            priority=5,
+        )
+        upsert_content_plan(sample_plan)
 
         # Create a NEW brief with same title but different URL
         duplicate_brief = TrendBrief.create(
@@ -841,6 +887,15 @@ class TestSupervisorDeduplication:
     ):
         """supervisor_node filters duplicates but processes new trends."""
         upsert_trend_brief(sample_trend_brief)
+        # Insert content plan so the first trend is detected as duplicate
+        sample_plan = ContentPlan(
+            trend_brief=sample_trend_brief,
+            angle="Technical deep dive into LangGraph v0.3",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Point 1"],
+            priority=5,
+        )
+        upsert_content_plan(sample_plan)
 
         new_brief = TrendBrief.create(
             title="New Trend: Nemotron 4 Released",

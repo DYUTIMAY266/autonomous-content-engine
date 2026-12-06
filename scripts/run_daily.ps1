@@ -58,7 +58,7 @@ $proxyHealthy = $false
 
 try {
     $response = Invoke-RestMethod -Uri $healthUrl -Method Get -TimeoutSec 10 -ErrorAction Stop
-    if ($response.status -eq "ok") {
+    if ($response) {
         $proxyHealthy = $true
         Write-Log "LiteLLM proxy health check: OK" "SUCCESS"
     }

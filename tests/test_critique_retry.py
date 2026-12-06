@@ -11,6 +11,7 @@ import pytest
 
 from src.graph.workflow import should_retry_creator
 from src.nodes.creator import creator_node
+from src.nodes.critic import critic_node
 from src.schemas.models import (
     ContentPlan,
     ContentType,
@@ -334,3 +335,154 @@ class TestCreatorNodeDryRunDetection:
             == "Remove marketing fluff, add concrete benchmarks"
         )
         assert "550B params" in result_state.draft_assets[0].text
+
+
+class TestCriticScoringAndFeedback:
+    """Tests for critic_node scoring and feedback quality."""
+
+    @pytest.mark.asyncio
+    async def test_tone_score_not_zero_on_technical_draft(self):
+        """Valid technical draft should not get tone=0.0."""
+        from src.nodes.critic import _check_tone
+
+        # A valid technical draft with engineering terms
+        tech_draft = (
+            "LangGraph v0.3 introduces a new architecture for agent orchestration. "
+            "The implementation uses a state machine pattern with conditional edges. "
+            "Latency benchmarks show 50ms overhead. Throughput scales linearly with "
+            "worker count. The deployment model supports both cloud and on-premise."
+        )
+        score, _issues = _check_tone(tech_draft)
+        # Should have decent tone score (>= 0.7) since no marketing language
+        assert score >= 0.7, f"Expected tone >= 0.7 for technical draft, got {score}"
+
+    @pytest.mark.asyncio
+    async def test_tone_score_penalizes_marketing_language(self):
+        """Marketing language should reduce tone score."""
+        from src.nodes.critic import _check_tone
+
+        marketing_draft = (
+            "This amazing revolutionary tool will unlock incredible power! "
+            "You won't believe this mind-blowing secret!"
+        )
+        score, issues = _check_tone(marketing_draft)
+        # Should be penalized for marketing language
+        assert score < 0.7, f"Expected tone < 0.7 for marketing draft, got {score}"
+        assert len(issues) > 0, "Should detect marketing language issues"
+
+    @pytest.mark.asyncio
+    async def test_failing_critique_never_says_approved(self):
+        """When passed=False, feedback_summary must not say 'Approved for publishing'."""
+        from unittest.mock import AsyncMock, patch
+
+        from src.schemas.models import ContentPlan, ContentType, DraftAsset
+
+        # Create a draft that will fail deterministic checks (marketing fluff)
+        brief = TrendBrief.create(
+            title="Test Trend",
+            summary="Test summary",
+            source_url="https://example.com/test",
+            source_platform="blog",
+        )
+        plan = ContentPlan(
+            trend_brief=brief,
+            angle="Test angle",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Point 1", "Point 2"],
+            priority=5,
+        )
+        draft = DraftAsset(
+            content_plan_id=brief.content_hash,
+            platform=Platform.LINKEDIN,
+            content_type=ContentType.LINKEDIN_POST,
+            text="In today's fast-paced world, this amazing tool will revolutionize everything!",
+            character_count=80,
+            version=1,
+        )
+        state = EngineState(content_plan=plan, current_draft=draft, errors=["DRY_RUN"])
+
+        # Mock LLM to return "Approved for publishing" but with passed=False
+        mock_llm_result = CritiqueResult(
+            draft_id=draft.id,
+            passed=False,
+            issues=["Fluff detected"],
+            score_breakdown={"grounding": 1.0, "fluff": 0.5, "length": 1.0, "tone": 1.0, "factuality": 1.0},
+            retry_count=0,
+            feedback_summary="Approved for publishing",  # This should be overridden
+        )
+
+        with patch("src.nodes.critic.get_llm_client") as mock_get_client:
+            mock_client = AsyncMock()
+            mock_client.acall_reason.return_value = mock_llm_result
+            mock_get_client.return_value = mock_client
+
+            with patch("src.nodes.critic.insert_critique_result", lambda *args: None):
+                result_state = await critic_node(state)
+
+        assert result_state.critique_result is not None
+        assert result_state.critique_result.passed is False
+        feedback = result_state.critique_result.feedback_summary
+        # Should NOT say "Approved for publishing"
+        assert "Approved" not in feedback, f"Feedback should not say 'Approved': {feedback}"
+        # Should mention failing dimension (fluff)
+        assert "fluff" in feedback.lower(), f"Feedback should mention failing dimension: {feedback}"
+
+    @pytest.mark.asyncio
+    async def test_tone_score_parsed_from_llm(self):
+        """Verify tone score from LLM is properly parsed and not defaulted to 0.0."""
+        from unittest.mock import AsyncMock, patch
+
+        from src.schemas.models import ContentPlan, ContentType, DraftAsset
+
+        brief = TrendBrief.create(
+            title="Technical Paper: New ML Architecture",
+            summary="A new architecture for ML models with concrete benchmarks.",
+            source_url="https://arxiv.org/abs/2601.12345",
+            source_platform="arxiv",
+        )
+        plan = ContentPlan(
+            trend_brief=brief,
+            angle="Technical deep dive into new ML architecture",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["Novel attention mechanism", "50% latency reduction", "Scalable to 1T params"],
+            priority=8,
+        )
+        # A well-written technical draft
+        draft = DraftAsset(
+            content_plan_id=brief.content_hash,
+            platform=Platform.LINKEDIN,
+            content_type=ContentType.LINKEDIN_POST,
+            text=(
+                "New paper introduces a sparse attention mechanism reducing latency by 50%. "
+                "The architecture scales to 1T params with linear compute scaling. "
+                "Implementation uses flash attention v2 and custom CUDA kernels. "
+                "Benchmarks: 200ms/token on H100. Code at github.com/example/sparse-attention"
+            ),
+            character_count=300,
+            version=1,
+        )
+        state = EngineState(content_plan=plan, current_draft=draft, errors=["DRY_RUN"])
+
+        # Mock LLM to return good scores including tone
+        mock_llm_result = CritiqueResult(
+            draft_id=draft.id,
+            passed=True,
+            issues=[],
+            score_breakdown={"grounding": 0.9, "fluff": 0.95, "length": 1.0, "tone": 0.9, "factuality": 0.95},
+            retry_count=0,
+            feedback_summary="Well-written technical draft with concrete details",
+        )
+
+        with patch("src.nodes.critic.get_llm_client") as mock_get_client:
+            mock_client = AsyncMock()
+            mock_client.acall_reason.return_value = mock_llm_result
+            mock_get_client.return_value = mock_client
+
+            with patch("src.nodes.critic.insert_critique_result", lambda *args: None):
+                result_state = await critic_node(state)
+
+        assert result_state.critique_result is not None
+        assert result_state.critique_result.passed is True
+        # Tone score should come from deterministic check (not be 0.0)
+        tone_score = result_state.critique_result.score_breakdown.get("tone", 0.0)
+        assert tone_score >= 0.7, f"Tone score should be >= 0.7 for technical draft, got {tone_score}"
