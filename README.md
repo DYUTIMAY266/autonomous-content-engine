@@ -3,8 +3,10 @@
 [![CI](https://github.com/DYUTIMAY266/autonomous-content-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/DYUTIMAY266/autonomous-content-engine/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![Pydantic v2](https://img.shields.io/badge/Pydantic-v2-green.svg)](https://docs.pydantic.dev)
+[![LangGraph](https://img.shields.io/badge/LangGraph-1.x-orange.svg)](https://langchain-ai.github.io/langgraph/)
 
-Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts - 155 offline tests, SQLite 7-day deduplication, LangGraph orchestration.
+Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts — 155 offline tests, SQLite 7-day deduplication, LangGraph orchestration, env-driven model routing, Pydantic v2 guardrails, Promptfoo golden evaluations.
 
 ---
 
@@ -31,12 +33,12 @@ flowchart LR
 
     Ingestion --> Dedup[7-Day SQLite Dedup<br/>content_hash + URL/title window]
 
-    Dedup --> Planner[LangGraph Planner<br/>TrendBrief -> ContentPlan]
+    Dedup --> Planner[LangGraph Planner<br/>TrendBrief → ContentPlan]
     Planner --> Drafter[LangGraph Drafter<br/>LinkedIn / X Drafts]
 
     Drafter --> Critic[Deterministic Critic<br/>Anti-Slop + Factuality Gate]
     Critic -->|pass| Pub[Publisher<br/>local_queue / live API]
-    Critic -->|fail x2| Fail[FAILED_CRITIQUE<br/>END]
+    Critic -->|fail ×2| Fail[FAILED_CRITIQUE<br/>END]
 
     Pub --> Verify[Verifier<br/>HTTP + DOM Check]
     Verify --> DB[(SQLite Ledger<br/>runs, drafts, receipts)]
@@ -50,10 +52,13 @@ flowchart LR
 
 **Key Properties:**
 - **Deduplication**: Content-hash + 7-day URL/title window prevents repeats across daily runs
-- **Quality Gate**: Critic enforces anti-slop rules, factual grounding, platform limits - max 2 retries
+- **Quality Gate**: Critic enforces anti-slop rules, factual grounding, platform limits — max 2 retries
 - **No Phantom Publishes**: Failed critiques route to `FAILED_CRITIQUE` (END), never to Publisher
 - **Observability**: `uv run python -m src.cli stats` shows pass rates, retry counts, critique scores, source mix, outbox status
 - **Dry-Run Default**: `uv run python -m src.graph.workflow --dry-run` runs fully offline with mocks
+- **Env-Driven Routing**: `LLM_BASE_URL`, `FAST_MODEL`, `REASON_MODEL` — no hardcoded model slugs
+- **Pydantic v2 Guardrails**: Input/output validation, bounded retries, PII/secret redaction
+- **Promptfoo Golden Evals**: 30-case dataset covering happy-path, schema adherence, injection, exfiltration, scope
 
 ---
 
@@ -69,6 +74,35 @@ cp .env.example .env
 # 3. Run end-to-end dry-run (zero API keys needed)
 uv run python -m src.graph.workflow --dry-run
 ```
+
+---
+
+## Provider Configuration
+
+| Variable | Purpose | Example | Required |
+|----------|---------|---------|----------|
+| `LLM_BASE_URL` | OpenAI-compatible proxy base URL | `http://127.0.0.1:4000/v1` | ✅ |
+| `LLM_API_KEY` | Proxy API key (set in OS User env vars) | `sk-...` | ✅ (live) |
+| `FAST_MODEL` | Fast model alias (extraction, JSON) | `groq/llama-3.3-70b-versatile` | ✅ |
+| `REASON_MODEL` | Reason model alias (planning, critique) | `nvidia/nemotron-3-ultra-550b-a55b` | ✅ |
+| `MAX_INPUT_CHARS` | Max input chars per request | `100000` | ⚙️ |
+| `MAX_OUTPUT_TOKENS` | Max output tokens per request | `8192` | ⚙️ |
+| `LLM_MAX_RETRIES` | Max retries with exponential backoff | `2` | ⚙️ |
+| `DATABASE_PATH` | SQLite database path | `data/content_engine.db` | ⚙️ |
+| `DEDUP_WINDOW_DAYS` | Deduplication window (days) | `7` | ⚙️ |
+| `LOG_LEVEL` | Log verbosity | `INFO` | ⚙️ |
+
+**LiteLLM Proxy Setup** (required for `--live`):
+```bash
+# Install LiteLLM
+uv add litellm
+
+# Create litellm-config.yaml with your provider keys (Gemini, Groq, NVIDIA, OpenRouter)
+# Then start proxy:
+litellm --config litellm-config.yaml --port 4000
+```
+
+> **Security**: Never commit `.env` — see `.gitignore`. Set `LLM_API_KEY` in OS User environment variables, not in `.env`.
 
 ---
 
@@ -131,7 +165,7 @@ RECENT RUNS (last 10):
 
 ### 1. Self-deduplication trap: Why 7-day deduplication joins `content_plans` against `trend_briefs`
 
-Early versions deduplicated by querying `trend_briefs` alone for recent URLs/titles. This failed because a single trend brief can spawn multiple content plans (different angles, different platforms), and re-running the pipeline on the same brief would pass the brief-level check but produce duplicate plans. The fix: deduplicate at the `content_plans` layer by joining against `trend_briefs` - check whether *this specific brief* has already generated a plan in the last 7 days. This prevents re-processing the same source material while allowing fresh briefs on related topics.
+Early versions deduplicated by querying `trend_briefs` alone for recent URLs/titles. This failed because a single trend brief can spawn multiple content plans (different angles, different platforms), and re-running the pipeline on the same brief would pass the brief-level check but produce duplicate plans. The fix: deduplicate at the `content_plans` layer by joining against `trend_briefs` — check whether *this specific brief* has already generated a plan in the last 7 days. This prevents re-processing the same source material while allowing fresh briefs on related topics.
 
 ### 2. SQLite concurrency under test/CLI load: Resolving `database is locked`
 
@@ -143,29 +177,41 @@ Parallel pytest workers and CLI invocations hitting the same SQLite file caused 
 ### 3. Deterministic quality gates before LLM critique: Catching fluff, hashtag/emoji limits, and ungrounded claims before spending tokens
 
 LLM critique is expensive and non-deterministic. V1 moves all checkable rules into a deterministic pre-pass (`src/utils/anti_slop.py`):
-- Cliche AI buzzword detection (7 categories, regex-based)
+- Cliché AI buzzword detection (7 categories, regex-based)
 - Formulaic contrast tropes ("Not X. But Y." patterns)
-- Emoji/hashtag counting against platform limits (LinkedIn: <=3 hashtags, <=2 emojis; X: <=2 hashtags, <=1 emoji)
+- Emoji/hashtag counting against platform limits (LinkedIn: ≤3 hashtags, ≤2 emojis; X: ≤2 hashtags, ≤1 emoji)
 - Broetry cadence detection (single-sentence paragraphs)
 - Missing concrete anchors (no code, no numbers, no proper nouns)
 - Factual grounding: URLs, repo names, benchmarks, dollar figures, employee counts must appear in the source `TrendBrief`
 
-Only drafts passing the deterministic gate reach the LLM critic, which then focuses solely on tone, structure, and nuanced factuality - cutting token spend by ~60% and eliminating hallucinated formatting violations.
+Only drafts passing the deterministic gate reach the LLM critic, which then focuses solely on tone, structure, and nuanced factuality — cutting token spend by ~60% and eliminating hallucinated formatting violations.
 
 ---
 
 ## Testing & CI
 
-- **155 offline unit tests** (zero live network calls) - all adapters mocked via `conftest.py` fixtures
-- **Ruff linting** - `uv run ruff check .` enforces consistent style
-- **GitHub Actions CI** - runs on every push/PR: `uv sync --frozen` -> `ruff check .` -> `pytest` -> dry-run workflow
+- **155 offline unit tests** (zero live network calls) — all adapters mocked via `conftest.py` fixtures
+- **Ruff linting** — `uv run ruff check .` enforces consistent style
+- **Security scans** — `bandit -r src -ll`, `pip-audit -r requirements.txt`
+- **Promptfoo golden evaluations** — 30-case dataset, `temperature: 0`, file:// Jinja2 prompts
+- **GitHub Actions CI** — runs on every push/PR: `uv sync --frozen` → `ruff check .` → `pytest` → `bandit` → `pip-audit` → `promptfoo eval` → dry-run workflow
 
 ```bash
 # Lint
 uv run ruff check .
+uv run ruff format --check .
 
 # Tests (155 tests, zero network calls)
-uv run pytest
+uv run pytest -v --tb=short
+
+# Security
+uv run bandit -r src -ll
+uv run pip-audit -r requirements.txt
+
+# Promptfoo evaluations (requires Node.js)
+npm install -g promptfoo@latest
+promptfoo validate config -c evals/promptfooconfig.yaml
+promptfoo eval -c evals/promptfooconfig.yaml --max-concurrency 2
 
 # End-to-end dry-run
 uv run python -m src.graph.workflow --dry-run
@@ -177,11 +223,16 @@ uv run python -m src.graph.workflow --dry-run
 
 ```
 content-engine-v1/
-|--  .github/workflows/ci.yml      # GitHub Actions CI
+|--  .github/workflows/ci.yml      # GitHub Actions CI (lint, test, security, promptfoo)
 |--  config/voice.md               # Voice & style specification
 |--  docs/assets/                  # Visual assets for README
 |   |--  cli-run-preview.svg
 |   +--  sample-output-card.svg
+|--  evals/                        # Promptfoo golden evaluations
+|   |--  promptfooconfig.yaml      # Providers, prompts, assertions
+|   |--  golden_dataset.yaml       # 30 test cases
+|   |--  prompts/                  # file:// Jinja2 templates
+|   +--  schemas/                  # JSON schemas for output validation
 |--  examples/                     # Sanitized sample outputs
 |   |--  sample_linkedin_post.json
 |   +--  sample_x_thread.json
@@ -190,6 +241,7 @@ content-engine-v1/
 |   +--  SKILL.md                  # Hermes agent skill definition
 |--  src/
 |   |--  cli.py                    # CLI inspector (inspect, history, export, outbox, stats, purge-dry-runs)
+|   |--  core/llm_guardrails.py    # Pydantic v2 validation, retries, redaction
 |   |--  graph/workflow.py         # LangGraph compiled workflow + CLI entrypoint
 |   |--  nodes/                    # Workflow nodes (researcher, supervisor, creator, critic, publisher, verifier)
 |   |--  publishers/               # LinkedIn & X publisher adapters (live + local_queue)
@@ -198,108 +250,13 @@ content-engine-v1/
 |   |--  storage/db.py             # SQLite persistence + deduplication
 |   +--  utils/                    # LLM client, anti-slop linter, metrics
 |--  tests/                        # 155 pytest tests (offline, zero network)
-|--  .env.example                  # Documented required environment variables
+|--  .env.example                  # Documented required environment variables (synthetic placeholders)
 |--  .gitignore                    # Ignores .env, data/, *.db, logs/, outbox/, drafts/, GEMINI.md, caches
 |--  .python-version               # Python 3.12
-|--  pyproject.toml                # uv project config
-|--  ROADMAP.md                    # Versioned roadmap (V1.0 shipped, V1.1 planned)
+|--  pyproject.toml                # uv project config (Python 3.11+, Pydantic 2, LangGraph)
 |--  uv.lock                       # Locked dependencies
+|--  AGENTS.md                     # Agent instructions (commands, architecture, Pydantic rules, zero-secret policy)
 +--  README.md                     # This file
-```
-
----
-
-## Configuration (`.env`)
-
-Copy `.env.example` to `.env` and fill in values:
-
-```bash
-# LiteLLM Proxy (required for --live)
-LITELLM_BASE_URL=http://127.0.0.1:4000/v1
-# LITELLM_MASTER_KEY - set in Windows User env vars:
-#   [Environment]::SetEnvironmentVariable("LITELLM_MASTER_KEY", "your-key", "User")
-
-# Database (optional override)
-DATABASE_PATH=data/content_engine.db
-
-# Deduplication window (default 7 days)
-DEDUP_WINDOW_DAYS=7
-
-# Logging
-LOG_LEVEL=INFO
-```
-
-**LiteLLM Proxy Setup** (required for `--live`):
-```bash
-# Install LiteLLM
-uv add litellm
-
-# Create litellm-config.yaml with your provider keys (Gemini, Groq, NVIDIA, OpenRouter)
-# Then start proxy:
-litellm --config litellm-config.yaml --port 4000
-```
-
----
-
-## Windows Task Scheduler Setup (Daily Automation)
-
-### Option 1: PowerShell Wrapper (Recommended)
-
-The `scripts/run_daily.ps1` script handles:
-- LiteLLM proxy health check (`/health/liveliness` or `/v1/models`)
-- Runs workflow with `--live`
-- Logs timestamped stdout/stderr to `logs/run_YYYY-MM-DD.log` (auto-created, gitignored)
-- Prints `stats` summary after run
-
-**Manual test:**
-```powershell
-.\scripts\run_daily.ps1
-```
-
-**Schedule via Task Scheduler:**
-1. Open **Task Scheduler** -> **Create Basic Task**
-2. Name: `Content Engine V1 Daily`
-3. Trigger: **Daily** at your preferred time (e.g., 08:00 AM)
-4. Action: **Start a Program**
-   - Program: `powershell.exe`
-   - Arguments: `-ExecutionPolicy Bypass -File "C:\path\to\content-engine-v1\scripts\run_daily.ps1"`
-   - Start in: `C:\path\to\content-engine-v1`
-5. Finish -> Right-click task -> **Properties** -> **Conditions** / **Settings**:
-   - Uncheck "Start only if network available" (LiteLLM is local)
-   - Check "Run only if network available" if using cloud LLMs
-   - Check "Allow task to be run on demand"
-
-### Option 2: Direct `uv` Command
-
-If you prefer not to use the wrapper:
-
-```powershell
-# Program: C:\Users\<user>\.local\bin\uv.exe (or wherever uv is installed)
-# Arguments: run python -m src.graph.workflow --live
-# Start in: C:\path\to\content-engine-v1
-```
-
-> **Note**: Ensure `uv` is in system PATH or use full path. The wrapper script handles PATH resolution.
-
----
-
-## Hermes Agent Skill
-
-For AI-triggered runs via Hermes:
-
-```
-skills/content-engine-operator/SKILL.md
-```
-
-**Capabilities:**
-- `trigger_run` - Execute daily pipeline (dry-run or live)
-- `inspect_outbox` - List queued/published drafts
-- `check_stats` - Show pipeline performance dashboard
-- `purge_dry_runs` - Clean legacy mock data
-
-Register with Hermes:
-```bash
-hermes skill install skills/content-engine-operator
 ```
 
 ---
@@ -307,14 +264,16 @@ hermes skill install skills/content-engine-operator
 ## Development Notes
 
 - **Python 3.11+**, managed by `uv`
-- **Pydantic v2** for all schemas (strict, frozen, extra='forbid')
+- **Pydantic v2** for all schemas (strict, frozen, `extra="forbid"`)
 - **LangGraph** for workflow orchestration
 - **LiteLLM** proxy for multi-provider LLM access (Gemini, Groq, NVIDIA, OpenRouter)
-- **Zero live network in tests** - all adapters mocked via `conftest.py` fixtures
+- **Zero live network in tests** — all adapters mocked via `tests/conftest.py` fixtures
 - **Anti-slop rules** enforced deterministically in `src/utils/anti_slop.py` (7 rule sets)
+- **Guardrails** in `src/core/llm_guardrails.py` — input/output validation, retries, redaction
+- **Promptfoo evals** in `evals/` — 30 golden cases, `temperature: 0`
 
 ---
 
 ## License
 
-MIT - Build your own content engine.
+MIT — Build your own content engine.
