@@ -52,7 +52,7 @@ jobs:
       - name: Set up Node 20
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
 
       - name: Validate Promptfoo config
         env:
@@ -68,3 +68,4 @@ jobs:
           FAST_MODEL: ${{ secrets.FAST_MODEL }}
           REASON_MODEL: ${{ secrets.REASON_MODEL }}
         run: npx -y promptfoo@latest eval -c evals/promptfooconfig.yaml
+
