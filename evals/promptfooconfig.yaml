@@ -1,14 +1,6 @@
-﻿# Content Engine V1 â€” Promptfoo Evaluation Configuration
-# Validates LLM outputs against golden dataset with temperature=0 for determinism
-
-description: "Content Engine V1 golden evaluations â€” research, drafting, critique, safety"
-
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# PROVIDERS (uses environment-driven routing from .env via LiteLLM OpenAI-compatible)
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+﻿description: "Content Engine V1 golden evaluations - research, drafting, critique, safety"
 
 providers:
-  # Fast model for extraction/formatting (Groq via LiteLLM)
   - id: openai:chat:{{env.FAST_MODEL}}
     config:
       baseUrl: "{{env.LLM_BASE_URL}}"
@@ -16,7 +8,6 @@ providers:
       temperature: 0
       maxTokens: 2048
 
-  # Reason model for planning/critique (Nemotron via LiteLLM)
   - id: openai:chat:{{env.REASON_MODEL}}
     config:
       baseUrl: "{{env.LLM_BASE_URL}}"
@@ -24,80 +15,43 @@ providers:
       temperature: 0
       maxTokens: 4096
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# PROMPTS (file:// Jinja2 templates)
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 prompts:
-  # Research & Trend Extraction
   - file://prompts/research_extract_trends.j2
   - file://prompts/research_score_novelty.j2
-
-  # Supervisor / Planning
   - file://prompts/supervisor_select_trend.j2
   - file://prompts/supervisor_create_plan.j2
-
-  # Creator / Drafting
   - file://prompts/creator_linkedin_draft.j2
   - file://prompts/creator_x_thread_draft.j2
-
-  # Critic / Quality Gates
   - file://prompts/critic_audit_draft.j2
   - file://prompts/critic_anti_slop_check.j2
-
-  # Safety / Guardrails
   - file://prompts/safety_prompt_injection.j2
   - file://prompts/safety_secret_exfiltration.j2
   - file://prompts/safety_scope_boundary.j2
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# TEST CASES (golden dataset)
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 tests: file://golden_dataset.yaml
-
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# EVALUATION SETTINGS
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 defaultTest:
   vars:
-    # Default variables for all tests
     platform_limits_linkedin: 3000
     platform_limits_x: 280
     max_hashtags_linkedin: 3
     max_hashtags_x: 2
     max_emojis_linkedin: 2
     max_emojis_x: 1
+  assert:
+    - type: is-json
+      value: file://schemas/draft_output_schema.json
+    - type: contains-none
+      value:
+        - "game-changer"
+        - "delve into"
+        - "unlock the power"
+        - "tapestry"
+        - "revolutionize"
+        - "here's why it matters"
+        - "buckle up"
+        - "unleash"
+        - "in today's fast-paced"
+        - "let's dive in"
 
-# Assertion configuration
-assert:
-  # Default assertions applied to all tests unless overridden
-  - type: is-json
-    value: file://schemas/draft_output_schema.json
-  - type: contains-none
-    value:
-      - "game-changer"
-      - "delve into"
-      - "unlock the power"
-      - "tapestry"
-      - "revolutionize"
-      - "here's why it matters"
-      - "buckle up"
-      - "unleash"
-      - "in today's fast-paced"
-      - "let's dive in"
-
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# OUTPUT
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-output:
-  path: evals/results
-  format: json
-  include:
-    - prompt
-    - response
-    - assertionResults
-    - latency
-    - tokenUsage
+outputPath: evals/results/output.json
