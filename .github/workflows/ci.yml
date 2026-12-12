@@ -1,32 +1,187 @@
+# Content Engine V1 — CI Workflow
+# Runs lint, tests, security scans, and promptfoo evaluations
+
 name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, develop]
   pull_request:
-    branches: [main, master]
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+env:
+  # Use synthetic tokens for CI - never real secrets
+  LLM_API_KEY: sk-test-mock-0000
+  LLM_BASE_URL: http://127.0.0.1:4000/v1
+  FAST_MODEL: groq/llama-3.3-70b-versatile
+  REASON_MODEL: nvidia/nemotron-3-ultra-550b-a55b
+  MAX_INPUT_CHARS: 100000
+  MAX_OUTPUT_TOKENS: 8192
+  LLM_MAX_RETRIES: 2
+  DATABASE_PATH: data/content_engine.db
+  DEDUP_WINDOW_DAYS: 7
+  LOG_LEVEL: INFO
 
 jobs:
-  verify:
+  # ═══════════════════════════════════════════════════════════════════════════════
+  # LINT, TEST, SECURITY
+  # ═══════════════════════════════════════════════════════════════════════════════
+  lint-test-security:
+    name: Lint, Test & Security
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "uv"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
           enable-cache: true
+          cache-dependency-glob: "uv.lock"
 
-      - name: Sync dependencies (frozen)
-        run: uv sync --frozen
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras
 
-      - name: Lint with Ruff
+      - name: Ruff lint
         run: uv run ruff check .
 
-      - name: Run tests
-        run: uv run pytest
+      - name: Ruff format check
+        run: uv run ruff format --check .
 
-      - name: Dry-run workflow verification
+      - name: Run pytest (155 offline tests)
+        run: uv run pytest -v --tb=short
+
+      - name: Bandit security scan
+        run: uv run bandit -r src -ll
+
+      - name: pip-audit dependencies
+        run: uv run pip-audit -r requirements.txt
+
+  # ═══════════════════════════════════════════════════════════════════════════════
+  # PROMPTFOO EVALUATIONS
+  # ═══════════════════════════════════════════════════════════════════════════════
+  promptfoo-evals:
+    name: Promptfoo Evaluations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js (for promptfoo CLI only)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          # NO cache: "npm" — this is a Python repo, no package.json
+
+      - name: Install promptfoo
+        run: npm install -g promptfoo@latest
+
+      - name: Validate promptfoo config
+        run: promptfoo validate config -c evals/promptfooconfig.yaml
+
+      - name: Run promptfoo evaluations (dry-run with mocks)
+        run: |
+          # Set dry-run mode for CI (no real LLM calls)
+          export LLM_API_KEY=sk-test-mock-0000
+          promptfoo eval -c evals/promptfooconfig.yaml --max-concurrency 2
+
+      - name: Upload evaluation results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promptfoo-results
+          path: evals/results/
+          retention-days: 7
+
+  # ═══════════════════════════════════════════════════════════════════════════════
+  # DRY-RUN WORKFLOW VALIDATION
+  # ═══════════════════════════════════════════════════════════════════════════════
+  dry-run-workflow:
+    name: Dry-Run Workflow Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "uv"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras
+
+      - name: Run end-to-end dry-run
         run: uv run python -m src.graph.workflow --dry-run
+
+      - name: Verify database created
+        run: |
+          test -f data/content_engine.db && echo "Database created successfully" || exit 1
+
+      - name: Run CLI stats (smoke test)
+        run: uv run python -m src.cli stats
+
+  # ═══════════════════════════════════════════════════════════════════════════════
+  # BUILD VERIFICATION
+  # ═══════════════════════════════════════════════════════════════════════════════
+  build:
+    name: Build Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "uv"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras
+
+      - name: Build package
+        run: uv build
+
+      - name: Verify package metadata
+        run: |
+          uv run python -c "
+import tomllib
+with open('pyproject.toml', 'rb') as f:
+    data = tomllib.load(f)
+assert data['project']['name'] == 'content-engine-v1'
+assert data['project']['version'] == '0.1.0'
+assert 'pydantic' in str(data['project']['dependencies'])
+assert 'langgraph' in str(data['project']['dependencies'])
+print('Package metadata OK')
+"
