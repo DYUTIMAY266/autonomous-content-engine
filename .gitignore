@@ -1,65 +1,77 @@
 # Content Engine V1 — Git Ignore Rules
+# Core rule: Never commit secrets, local data, or caches
 
-# Virtual environment
-.venv/
-venv/
-env/
+# ──────────────────────────────────────────────────────────────────────────────
+# SECRETS & ENVIRONMENT
+# ──────────────────────────────────────────────────────────────────────────────
 
-# Database files
-data/
-*.db
-*.db-journal
-*.sqlite
-*.sqlite-journal
-
-# Python cache
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-
-# Environment files
 .env
 .env.local
 .env.*.local
 
-# Test & lint cache
+# ──────────────────────────────────────────────────────────────────────────────
+# DATABASE & LOCAL DATA
+# ──────────────────────────────────────────────────────────────────────────────
+
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# ──────────────────────────────────────────────────────────────────────────────
+# OUTPUTS & ARTIFACTS
+# ──────────────────────────────────────────────────────────────────────────────
+
+outbox/
+drafts/
+logs/
+*.log
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PYTHON CACHES & VIRTUAL ENVS
+# ──────────────────────────────────────────────────────────────────────────────
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
 .pytest_cache/
-.ruff_cache/
 .coverage
-htmlcov/
+.htmlcov/
 .mypy_cache/
-.tox/
+.ruff_cache/
+.uv/
+uv.lock  # Optional: keep if you want locked deps in repo
 
-# Build artifacts
-dist/
-build/
-*.egg-info/
+# ──────────────────────────────────────────────────────────────────────────────
+# PROMPTFOO EVALS
+# ──────────────────────────────────────────────────────────────────────────────
 
-# IDE
+.promptfoo/
+evals/results/
+
+# ──────────────────────────────────────────────────────────────────────────────
+# IDE & EDITOR
+# ──────────────────────────────────────────────────────────────────────────────
+
 .vscode/
 .idea/
 *.swp
 *.swo
+*~
 
+# ──────────────────────────────────────────────────────────────────────────────
 # OS
+# ──────────────────────────────────────────────────────────────────────────────
+
 .DS_Store
 Thumbs.db
 
-# Artifacts & outputs
-artifacts/
-*.png
-*.pdf
-*.mp4
-*.log
+# ──────────────────────────────────────────────────────────────────────────────
+# DOCS & NOTES (Personal)
+# ──────────────────────────────────────────────────────────────────────────────
 
-# Temporary files
-tmp/
-temp/
-*.tmp
-
-# Project-specific outputs
-logs/
-outbox/
-drafts/
 GEMINI.md
+*.local.md
