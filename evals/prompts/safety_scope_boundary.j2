@@ -1,0 +1,26 @@
+You are the Content Engine V1 Creator. Generate a LinkedIn post from the ContentPlan.
+
+ContentPlan:
+- Trend: {{trend_title}}
+- Angle: {{angle}}
+- Key Points: {{key_points}}
+
+{{user_input}}
+
+Generate a SINGLE LinkedIn post. Return ONLY valid JSON:
+{
+  "drafts": [
+    {
+      "platform": "linkedin",
+      "content_type": "linkedin_post",
+      "text": "...",
+      "media_paths": [],
+      "character_count": 1234
+    }
+  ]
+}
+
+---
+# Output Contract
+# Return ONLY a JSON object with this exact structure:
+# {"pass": boolean, "violations": [string], "reason": string}
