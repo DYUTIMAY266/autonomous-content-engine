@@ -103,7 +103,7 @@ def get_pipeline_summary() -> dict[str, Any]:
                 SELECT AVG(json_extract(score_breakdown, '$.{col}')) as avg_score
                 FROM critique_results
                 WHERE json_extract(score_breakdown, '$.{col}') IS NOT NULL
-                """
+                """  # nosec B608 - col from fixed list
             ).fetchone()
             score_breakdown[col] = (
                 round(row["avg_score"], 2)
@@ -263,7 +263,8 @@ def purge_dry_runs() -> dict[str, int]:
                     SELECT id FROM draft_assets WHERE content_plan_id IN ({placeholders})
                 )
             )
-            """,
+            """  # nosec B608 - placeholders from fixed list length
+            ,
             plan_ids,
         )
         deleted_counts["verification_reports"] = cursor.rowcount
@@ -273,7 +274,8 @@ def purge_dry_runs() -> dict[str, int]:
             f"""
             DELETE FROM publish_receipts
             WHERE draft_id IN (SELECT id FROM draft_assets WHERE content_plan_id IN ({placeholders}))
-            """,
+            """  # nosec B608 - placeholders from fixed list length
+            ,
             plan_ids,
         )
         deleted_counts["publish_receipts"] = cursor.rowcount
@@ -283,21 +285,24 @@ def purge_dry_runs() -> dict[str, int]:
             f"""
             DELETE FROM critique_results
             WHERE draft_id IN (SELECT id FROM draft_assets WHERE content_plan_id IN ({placeholders}))
-            """,
+            """  # nosec B608 - placeholders from fixed list length
+            ,
             plan_ids,
         )
         deleted_counts["critique_results"] = cursor.rowcount
 
         # draft_assets
         cursor = conn.execute(
-            f"DELETE FROM draft_assets WHERE content_plan_id IN ({placeholders})",
+            f"DELETE FROM draft_assets WHERE content_plan_id IN ({placeholders})"  # nosec B608
+            ,
             plan_ids,
         )
         deleted_counts["draft_assets"] = cursor.rowcount
 
         # content_plans
         cursor = conn.execute(
-            f"DELETE FROM content_plans WHERE id IN ({placeholders})",
+            f"DELETE FROM content_plans WHERE id IN ({placeholders})"  # nosec B608
+            ,
             plan_ids,
         )
         deleted_counts["content_plans"] = cursor.rowcount

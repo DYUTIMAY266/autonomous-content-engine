@@ -528,7 +528,9 @@ def get_db_stats() -> dict[str, int]:
         ]
         stats = {}
         for table in tables:
-            cursor = conn.execute(f"SELECT COUNT(*) as cnt FROM {table}")
+            cursor = conn.execute(
+                f"SELECT COUNT(*) as cnt FROM {table}"  # nosec B608 - table from fixed list
+            )
             stats[table] = cursor.fetchone()["cnt"]
         return stats
 

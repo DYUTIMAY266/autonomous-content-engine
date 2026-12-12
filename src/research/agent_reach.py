@@ -10,7 +10,7 @@ import asyncio
 import json
 import logging
 import shutil
-import subprocess
+import subprocess  # nosec B404 - subprocess for Agent Reach CLI only
 from datetime import UTC, datetime
 from typing import Any
 
@@ -99,7 +99,7 @@ def fetch_agent_reach_trends_sync(
 
     cmd = [binary, "search", query, "--json", "--limit", "10"]
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # nosec B603 - cmd from fixed components, no user input
             cmd,
             capture_output=True,
             text=True,

@@ -90,7 +90,7 @@ def _get_run_data(conn, run_id: str) -> dict[str, Any] | None:
     # Get publish receipts
     receipt_rows = (
         conn.execute(
-            "SELECT * FROM publish_receipts WHERE draft_id IN ({})".format(
+            "SELECT * FROM publish_receipts WHERE draft_id IN ({})".format(  # nosec B608
                 ",".join("?" for _ in drafts)
             ),
             [d["id"] for d in drafts],
@@ -105,7 +105,7 @@ def _get_run_data(conn, run_id: str) -> dict[str, Any] | None:
     # Get verification reports
     verification_rows = (
         conn.execute(
-            "SELECT * FROM verification_reports WHERE publish_receipt_id IN ({})".format(
+            "SELECT * FROM verification_reports WHERE publish_receipt_id IN ({})".format(  # nosec B608
                 ",".join("?" for _ in receipts)
             ),
             [r["id"] for r in receipts],

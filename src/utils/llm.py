@@ -1,19 +1,33 @@
 """
 Content Engine V1 — LLM Client Wrapper
 
-Thin OpenAI-compatible client for local LiteLLM proxy at http://127.0.0.1:4000/v1
-Supports structured Pydantic v2 JSON parsing and mock/dry-run mode for testing.
+Thin OpenAI-compatible client for LLM proxy (LiteLLM, etc.) at LLM_BASE_URL.
+Supports structured Pydantic v2 JSON parsing, mock/dry-run mode, and guardrails.
+
+Environment-driven model routing:
+- LLM_BASE_URL, LLM_API_KEY, FAST_MODEL, REASON_MODEL
+- MAX_INPUT_CHARS, MAX_OUTPUT_TOKENS, LLM_MAX_RETRIES
+- Guardrails: input/output validation, PII/secret redaction, exponential backoff
 """
 
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from openai import AsyncOpenAI, OpenAI
 from pydantic import BaseModel, ValidationError
+
+from src.core.llm_guardrails import (
+    clamp_temperature,
+    get_guardrail_config,
+    reset_guardrail_config,
+    retry_with_backoff,
+    safe_log,
+    validate_messages,
+    validate_response,
+)
 
 # Type variable for Pydantic models
 T = TypeVar("T", bound=BaseModel)
@@ -21,19 +35,25 @@ T = TypeVar("T", bound=BaseModel)
 
 @dataclass(frozen=True)
 class LLMConfig:
-    """Configuration for LLM client."""
+    """Configuration for LLM client (loaded from guardrails config)."""
 
-    base_url: str = "http://127.0.0.1:4000/v1"
-    api_key: str = ""  # Filled from env at runtime
+    base_url: str
+    api_key: str
+    fast_model: str
+    reason_model: str
     timeout_seconds: float = 60.0
-    max_retries: int = 1
 
     @classmethod
-    def from_env(cls) -> LLMConfig:
-        """Load config from environment variables."""
-        master_key = os.environ.get("LITELLM_MASTER_KEY", "")
-        base_url = os.environ.get("LITELLM_BASE_URL", "http://127.0.0.1:4000/v1")
-        return cls(base_url=base_url, api_key=master_key)
+    def from_guardrails(cls) -> LLMConfig:
+        """Load config from centralized guardrails configuration."""
+        config = get_guardrail_config()
+        return cls(
+            base_url=config.llm_base_url,
+            api_key=config.llm_api_key,
+            fast_model=config.fast_model,
+            reason_model=config.reason_model,
+            timeout_seconds=60.0,
+        )
 
 
 class MockLLMClient:
@@ -70,7 +90,6 @@ class MockLLMClient:
 
     def _fast_fixture(self, user_content: str) -> dict[str, Any]:
         """Mock response for fast model (extraction, formatting, JSON)."""
-        # Detect task type from prompt
         if "trend" in user_content.lower() or "research" in user_content.lower():
             return {
                 "choices": [
@@ -132,8 +151,7 @@ class MockLLMClient:
                 "choices": [
                     {
                         "message": {
-                            "content": "Mock fast model response for: "
-                            + user_content[:100],
+                            "content": "Mock fast model response for: " + user_content[:100],
                             "role": "assistant",
                         }
                     }
@@ -310,8 +328,9 @@ class MockLLMClient:
 
 class LLMClient:
     """
-    Production LLM client wrapping OpenAI-compatible LiteLLM proxy.
+    Production LLM client wrapping OpenAI-compatible proxy.
     Provides typed calls for 'fast' and 'reason' model aliases with Pydantic parsing.
+    Integrates guardrails: validation, retries, redaction, temperature clamping.
     """
 
     def __init__(
@@ -319,33 +338,33 @@ class LLMClient:
         config: LLMConfig | None = None,
         dry_run: bool = False,
     ) -> None:
-        self.config = config or LLMConfig.from_env()
+        self.config = config or LLMConfig.from_guardrails()
         self.dry_run = dry_run
         self._mock = MockLLMClient() if dry_run else None
 
         if not dry_run:
             if not self.config.api_key:
                 raise ValueError(
-                    "LITELLM_MASTER_KEY not set in environment. "
-                    "Set it in Windows User env vars or pass dry_run=True for testing."
+                    "LLM_API_KEY not set in environment. "
+                    "Set it in your environment or pass dry_run=True for testing."
                 )
             self._client = OpenAI(
                 base_url=self.config.base_url,
                 api_key=self.config.api_key,
                 timeout=self.config.timeout_seconds,
-                max_retries=self.config.max_retries,
+                max_retries=0,  # We handle retries via guardrails
             )
             self._async_client = AsyncOpenAI(
                 base_url=self.config.base_url,
                 api_key=self.config.api_key,
                 timeout=self.config.timeout_seconds,
-                max_retries=self.config.max_retries,
+                max_retries=0,
             )
         else:
             self._client = None
             self._async_client = None
 
-    # --- Fast Model (Groq) ---
+    # --- Fast Model ---
 
     def call_fast(
         self,
@@ -355,11 +374,11 @@ class LLMClient:
         temperature: float = 0.0,
     ) -> T | str:
         """
-        Call the 'fast' model alias (Groq) for extraction, formatting, JSON tasks.
+        Call the 'fast' model alias for extraction, formatting, JSON tasks.
         Returns parsed Pydantic model if response_model provided, else raw text.
         """
         response = self._chat_completion(
-            model="fast",
+            model=self.config.fast_model,
             messages=messages,
             max_tokens=max_tokens,
             temperature=temperature,
@@ -376,7 +395,7 @@ class LLMClient:
     ) -> T | str:
         """Async version of call_fast."""
         response = await self._achat_completion(
-            model="fast",
+            model=self.config.fast_model,
             messages=messages,
             max_tokens=max_tokens,
             temperature=temperature,
@@ -384,7 +403,7 @@ class LLMClient:
         )
         return self._parse_response(response, response_model)
 
-    # --- Reason Model (Nemotron) ---
+    # --- Reason Model ---
 
     def call_reason(
         self,
@@ -394,18 +413,18 @@ class LLMClient:
         temperature: float = 0.0,
     ) -> T | str:
         """
-        Call the 'reason' model alias (NVIDIA Nemotron) for planning, critique, verification.
+        Call the 'reason' model alias for planning, critique, verification.
         IMPORTANT: Always use max_tokens >= 512 to avoid reasoning-token truncation.
         Returns parsed Pydantic model if response_model provided, else raw text.
         """
         if max_tokens < 512:
             raise ValueError(
-                f"max_tokens must be >= 512 for reason model (Nemotron), got {max_tokens}. "
+                f"max_tokens must be >= 512 for reason model, got {max_tokens}. "
                 "Small caps get consumed by internal reasoning traces."
             )
 
         response = self._chat_completion(
-            model="reason",
+            model=self.config.reason_model,
             messages=messages,
             max_tokens=max_tokens,
             temperature=temperature,
@@ -423,11 +442,11 @@ class LLMClient:
         """Async version of call_reason."""
         if max_tokens < 512:
             raise ValueError(
-                f"max_tokens must be >= 512 for reason model (Nemotron), got {max_tokens}."
+                f"max_tokens must be >= 512 for reason model, got {max_tokens}."
             )
 
         response = await self._achat_completion(
-            model="reason",
+            model=self.config.reason_model,
             messages=messages,
             max_tokens=max_tokens,
             temperature=temperature,
@@ -435,8 +454,9 @@ class LLMClient:
         )
         return self._parse_response(response, response_model)
 
-    # --- Internal Helpers ---
+    # --- Internal Helpers with Guardrails ---
 
+    @retry_with_backoff()
     def _chat_completion(
         self,
         model: str,
@@ -445,27 +465,39 @@ class LLMClient:
         temperature: float = 0.0,
         response_format: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Sync chat completion (mock or real)."""
+        """Sync chat completion with guardrails (validation, retries, redaction)."""
+        # Validate input
+        validated_messages = validate_messages(messages)
+        clamped_temp = clamp_temperature(temperature)
+
         if self.dry_run:
+            # In dry-run, pass logical model alias ("fast" or "reason") to mock
+            mock_model = "fast" if model == self.config.fast_model else "reason"
             return self._mock.chat_completion(
-                model=model,
-                messages=messages,
+                model=mock_model,
+                messages=[m.model_dump() for m in validated_messages.messages],
                 max_tokens=max_tokens,
-                temperature=temperature,
+                temperature=clamped_temp,
                 response_format=response_format,
             )
+
         kwargs: dict[str, Any] = {
             "model": model,
-            "messages": messages,
-            "temperature": temperature,
+            "messages": [m.model_dump() for m in validated_messages.messages],
+            "temperature": clamped_temp,
         }
         if max_tokens:
             kwargs["max_tokens"] = max_tokens
         if response_format:
             kwargs["response_format"] = response_format
-        completion = self._client.chat.completions.create(**kwargs)
-        return completion.model_dump()
 
+        completion = self._client.chat.completions.create(**kwargs)
+        response_dict = completion.model_dump()
+
+        # Validate output
+        return validate_response(response_dict)
+
+    @retry_with_backoff()
     async def _achat_completion(
         self,
         model: str,
@@ -474,26 +506,37 @@ class LLMClient:
         temperature: float = 0.0,
         response_format: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Async chat completion (mock or real)."""
+        """Async chat completion with guardrails (validation, retries, redaction)."""
+        # Validate input
+        validated_messages = validate_messages(messages)
+        clamped_temp = clamp_temperature(temperature)
+
         if self.dry_run:
+            # In dry-run, pass logical model alias ("fast" or "reason") to mock
+            mock_model = "fast" if model == self.config.fast_model else "reason"
             return await self._mock.achat_completion(
-                model=model,
-                messages=messages,
+                model=mock_model,
+                messages=[m.model_dump() for m in validated_messages.messages],
                 max_tokens=max_tokens,
-                temperature=temperature,
+                temperature=clamped_temp,
                 response_format=response_format,
             )
+
         kwargs: dict[str, Any] = {
             "model": model,
-            "messages": messages,
-            "temperature": temperature,
+            "messages": [m.model_dump() for m in validated_messages.messages],
+            "temperature": clamped_temp,
         }
         if max_tokens:
             kwargs["max_tokens"] = max_tokens
         if response_format:
             kwargs["response_format"] = response_format
+
         completion = await self._async_client.chat.completions.create(**kwargs)
-        return completion.model_dump()
+        response_dict = completion.model_dump()
+
+        # Validate output
+        return validate_response(response_dict)
 
     def _parse_response(
         self, response: dict[str, Any], response_model: type[T] | None
@@ -505,7 +548,7 @@ class LLMClient:
                 return response_model.model_validate_json(content)
             return content
         except (KeyError, IndexError, ValidationError, json.JSONDecodeError) as e:
-            raise ValueError(f"Failed to parse LLM response: {e}\nResponse: {response}")
+            raise ValueError(f"Failed to parse LLM response: {e}\nResponse: {safe_log(str(response))}")
 
     @property
     def mock_call_log(self) -> list[dict[str, Any]]:
@@ -531,3 +574,4 @@ def reset_llm_client() -> None:
     """Reset global client (useful for tests)."""
     global _client
     _client = None
+    reset_guardrail_config()
