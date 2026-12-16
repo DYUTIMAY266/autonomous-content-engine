@@ -6,7 +6,7 @@
 [![Pydantic v2](https://img.shields.io/badge/Pydantic-v2-green.svg)](https://docs.pydantic.dev)
 [![LangGraph](https://img.shields.io/badge/LangGraph-1.x-orange.svg)](https://langchain-ai.github.io/langgraph/)
 
-Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts — 155 offline tests, SQLite 7-day deduplication, LangGraph orchestration, env-driven model routing, Pydantic v2 guardrails, Promptfoo golden evaluations.
+Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts - 195 offline tests, SQLite 7-day deduplication, LangGraph orchestration, env-driven model routing, Pydantic v2 guardrails, Promptfoo golden evaluations.
 
 ---
 
@@ -33,12 +33,12 @@ flowchart LR
 
     Ingestion --> Dedup[7-Day SQLite Dedup<br/>content_hash + URL/title window]
 
-    Dedup --> Planner[LangGraph Planner<br/>TrendBrief → ContentPlan]
+    Dedup --> Planner[LangGraph Planner<br/>TrendBrief -> ContentPlan]
     Planner --> Drafter[LangGraph Drafter<br/>LinkedIn / X Drafts]
 
     Drafter --> Critic[Deterministic Critic<br/>Anti-Slop + Factuality Gate]
     Critic -->|pass| Pub[Publisher<br/>local_queue / live API]
-    Critic -->|fail ×2| Fail[FAILED_CRITIQUE<br/>END]
+    Critic -->|fail x2| Fail[FAILED_CRITIQUE<br/>END]
 
     Pub --> Verify[Verifier<br/>HTTP + DOM Check]
     Verify --> DB[(SQLite Ledger<br/>runs, drafts, receipts)]
@@ -52,11 +52,11 @@ flowchart LR
 
 **Key Properties:**
 - **Deduplication**: Content-hash + 7-day URL/title window prevents repeats across daily runs
-- **Quality Gate**: Critic enforces anti-slop rules, factual grounding, platform limits — max 2 retries
+- **Quality Gate**: Critic enforces anti-slop rules, factual grounding, platform limits - max 2 retries
 - **No Phantom Publishes**: Failed critiques route to `FAILED_CRITIQUE` (END), never to Publisher
 - **Observability**: `uv run python -m src.cli stats` shows pass rates, retry counts, critique scores, source mix, outbox status
 - **Dry-Run Default**: `uv run python -m src.graph.workflow --dry-run` runs fully offline with mocks
-- **Env-Driven Routing**: `LLM_BASE_URL`, `FAST_MODEL`, `REASON_MODEL` — no hardcoded model slugs
+- **Env-Driven Routing**: `LLM_BASE_URL`, `FAST_MODEL`, `REASON_MODEL` - no hardcoded model slugs
 - **Pydantic v2 Guardrails**: Input/output validation, bounded retries, PII/secret redaction
 - **Promptfoo Golden Evals**: 30-case dataset covering happy-path, schema adherence, injection, exfiltration, scope
 
@@ -81,16 +81,16 @@ uv run python -m src.graph.workflow --dry-run
 
 | Variable | Purpose | Example | Required |
 |----------|---------|---------|----------|
-| `LLM_BASE_URL` | OpenAI-compatible proxy base URL | `http://127.0.0.1:4000/v1` | ✅ |
-| `LLM_API_KEY` | Proxy API key (set in OS User env vars) | `sk-...` | ✅ (live) |
-| `FAST_MODEL` | Fast model alias (extraction, JSON) | `groq/llama-3.3-70b-versatile` | ✅ |
-| `REASON_MODEL` | Reason model alias (planning, critique) | `nvidia/nemotron-3-ultra-550b-a55b` | ✅ |
-| `MAX_INPUT_CHARS` | Max input chars per request | `100000` | ⚙️ |
-| `MAX_OUTPUT_TOKENS` | Max output tokens per request | `8192` | ⚙️ |
-| `LLM_MAX_RETRIES` | Max retries with exponential backoff | `2` | ⚙️ |
-| `DATABASE_PATH` | SQLite database path | `data/content_engine.db` | ⚙️ |
-| `DEDUP_WINDOW_DAYS` | Deduplication window (days) | `7` | ⚙️ |
-| `LOG_LEVEL` | Log verbosity | `INFO` | ⚙️ |
+| `LLM_BASE_URL` | OpenAI-compatible proxy base URL | `http://127.0.0.1:4000/v1` | Yes |
+| `LLM_API_KEY` | Proxy API key (set in OS User env vars) | `sk-...` | Yes (live) |
+| `FAST_MODEL` | Fast model alias (extraction, JSON) | `groq/llama-3.3-70b-versatile` | Yes |
+| `REASON_MODEL` | Reason model alias (planning, critique) | `nvidia/nemotron-3-ultra-550b-a55b` | Yes |
+| `MAX_INPUT_CHARS` | Max input chars per request | `100000` | No |
+| `MAX_OUTPUT_TOKENS` | Max output tokens per request | `8192` | No |
+| `LLM_MAX_RETRIES` | Max retries with exponential backoff | `2` | No |
+| `DATABASE_PATH` | SQLite database path | `data/content_engine.db` | No |
+| `DEDUP_WINDOW_DAYS` | Deduplication window (days) | `7` | No |
+| `LOG_LEVEL` | Log verbosity | `INFO` | No |
 
 **LiteLLM Proxy Setup** (required for `--live`):
 ```bash
@@ -102,7 +102,7 @@ uv add litellm
 litellm --config litellm-config.yaml --port 4000
 ```
 
-> **Security**: Never commit `.env` — see `.gitignore`. Set `LLM_API_KEY` in OS User environment variables, not in `.env`.
+> **Security**: Never commit `.env` - see `.gitignore`. Set `LLM_API_KEY` in OS User environment variables, not in `.env`.
 
 ---
 
@@ -165,7 +165,7 @@ RECENT RUNS (last 10):
 
 ### 1. Self-deduplication trap: Why 7-day deduplication joins `content_plans` against `trend_briefs`
 
-Early versions deduplicated by querying `trend_briefs` alone for recent URLs/titles. This failed because a single trend brief can spawn multiple content plans (different angles, different platforms), and re-running the pipeline on the same brief would pass the brief-level check but produce duplicate plans. The fix: deduplicate at the `content_plans` layer by joining against `trend_briefs` — check whether *this specific brief* has already generated a plan in the last 7 days. This prevents re-processing the same source material while allowing fresh briefs on related topics.
+Early versions deduplicated by querying `trend_briefs` alone for recent URLs/titles. This failed because a single trend brief can spawn multiple content plans (different angles, different platforms), and re-running the pipeline on the same brief would pass the brief-level check but produce duplicate plans. The fix: deduplicate at the `content_plans` layer by joining against `trend_briefs` - check whether *this specific brief* has already generated a plan in the last 7 days. This prevents re-processing the same source material while allowing fresh briefs on related topics.
 
 ### 2. SQLite concurrency under test/CLI load: Resolving `database is locked`
 
@@ -177,31 +177,31 @@ Parallel pytest workers and CLI invocations hitting the same SQLite file caused 
 ### 3. Deterministic quality gates before LLM critique: Catching fluff, hashtag/emoji limits, and ungrounded claims before spending tokens
 
 LLM critique is expensive and non-deterministic. V1 moves all checkable rules into a deterministic pre-pass (`src/utils/anti_slop.py`):
-- Cliché AI buzzword detection (7 categories, regex-based)
+- Cliche AI buzzword detection (7 categories, regex-based)
 - Formulaic contrast tropes ("Not X. But Y." patterns)
-- Emoji/hashtag counting against platform limits (LinkedIn: ≤3 hashtags, ≤2 emojis; X: ≤2 hashtags, ≤1 emoji)
+- Emoji/hashtag counting against platform limits (LinkedIn: <=3 hashtags, <=2 emojis; X: <=2 hashtags, <=1 emoji)
 - Broetry cadence detection (single-sentence paragraphs)
 - Missing concrete anchors (no code, no numbers, no proper nouns)
 - Factual grounding: URLs, repo names, benchmarks, dollar figures, employee counts must appear in the source `TrendBrief`
 
-Only drafts passing the deterministic gate reach the LLM critic, which then focuses solely on tone, structure, and nuanced factuality — cutting token spend by ~60% and eliminating hallucinated formatting violations.
+Only drafts passing the deterministic gate reach the LLM critic, which then focuses solely on tone, structure, and nuanced factuality - cutting token spend by ~60% and eliminating hallucinated formatting violations.
 
 ---
 
 ## Testing & CI
 
-- **155 offline unit tests** (zero live network calls) — all adapters mocked via `conftest.py` fixtures
-- **Ruff linting** — `uv run ruff check .` enforces consistent style
-- **Security scans** — `bandit -r src -ll`, `pip-audit -r requirements.txt`
-- **Promptfoo golden evaluations** — 30-case dataset, `temperature: 0`, file:// Jinja2 prompts
-- **GitHub Actions CI** — runs on every push/PR: `uv sync --frozen` → `ruff check .` → `pytest` → `bandit` → `pip-audit` → `promptfoo eval` → dry-run workflow
+- **195 offline unit tests** (zero live network calls) - all adapters mocked via `conftest.py` fixtures
+- **Ruff linting** - `uv run ruff check .` enforces consistent style
+- **Security scans** - `bandit -r src -ll`, `pip-audit -r requirements.txt`
+- **Promptfoo golden evaluations** - 30-case dataset, `temperature: 0`, file:// Jinja2 prompts
+- **GitHub Actions CI** - runs on every push/PR: `uv sync --frozen` -> `ruff check .` -> `pytest` -> `bandit` -> `pip-audit` -> `promptfoo eval` -> dry-run workflow
 
 ```bash
 # Lint
 uv run ruff check .
 uv run ruff format --check .
 
-# Tests (155 tests, zero network calls)
+# Tests (195 tests, zero network calls)
 uv run pytest -v --tb=short
 
 # Security
@@ -249,7 +249,7 @@ content-engine-v1/
 |   |--  schemas/models.py         # Pydantic v2 models (TrendBrief, ContentPlan, DraftAsset, etc.)
 |   |--  storage/db.py             # SQLite persistence + deduplication
 |   +--  utils/                    # LLM client, anti-slop linter, metrics
-|--  tests/                        # 155 pytest tests (offline, zero network)
+|--  tests/                        # 195 pytest tests (offline, zero network)
 |--  .env.example                  # Documented required environment variables (synthetic placeholders)
 |--  .gitignore                    # Ignores .env, data/, *.db, logs/, outbox/, drafts/, GEMINI.md, caches
 |--  .python-version               # Python 3.12
@@ -267,13 +267,13 @@ content-engine-v1/
 - **Pydantic v2** for all schemas (strict, frozen, `extra="forbid"`)
 - **LangGraph** for workflow orchestration
 - **LiteLLM** proxy for multi-provider LLM access (Gemini, Groq, NVIDIA, OpenRouter)
-- **Zero live network in tests** — all adapters mocked via `tests/conftest.py` fixtures
+- **Zero live network in tests** - all adapters mocked via `tests/conftest.py` fixtures
 - **Anti-slop rules** enforced deterministically in `src/utils/anti_slop.py` (7 rule sets)
-- **Guardrails** in `src/core/llm_guardrails.py` — input/output validation, retries, redaction
-- **Promptfoo evals** in `evals/` — 30 golden cases, `temperature: 0`
+- **Guardrails** in `src/core/llm_guardrails.py` - input/output validation, retries, redaction
+- **Promptfoo evals** in `evals/` - 30 golden cases, `temperature: 0`
 
 ---
 
 ## License
 
-MIT — Build your own content engine.
+MIT - Build your own content engine.
