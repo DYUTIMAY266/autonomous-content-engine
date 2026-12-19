@@ -53,7 +53,7 @@ iniconfig==2.3.1
     # via pytest
 jiter==0.19.0
     # via openai
-jsonpatch==1.48
+jsonpatch==1.49
     # via langchain-core
 jsonpointer==3.12
     # via
