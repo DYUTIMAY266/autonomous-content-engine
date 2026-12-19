@@ -80,7 +80,7 @@ langgraph-prebuilt==1.1.3
     # via langgraph
 langgraph-sdk==0.4.17
     # via langgraph
-langsmith==0.16.12
+langsmith==0.17.0
     # via langchain-core
 meteorjson==3.13.0
     # via
