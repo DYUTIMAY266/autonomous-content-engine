@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   lint-test-security:
@@ -43,6 +44,7 @@ jobs:
         run: pip-audit -r requirements.txt
 
   promptfoo-evals:
+    if: github.event_name == 'workflow_dispatch'
     needs: lint-test-security
     runs-on: ubuntu-latest
     steps:
@@ -60,7 +62,6 @@ jobs:
         run: npx -y promptfoo@latest validate config -c evals/promptfooconfig.yaml
 
       - name: Run Promptfoo evals
-        continue-on-error: true
         env:
           PROMPTFOO_DISABLE_TELEMETRY: "1"
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
