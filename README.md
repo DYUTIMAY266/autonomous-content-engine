@@ -6,7 +6,7 @@
 [![Pydantic v2](https://img.shields.io/badge/Pydantic-v2-green.svg)](https://docs.pydantic.dev)
 [![LangGraph](https://img.shields.io/badge/LangGraph-1.x-orange.svg)](https://langchain-ai.github.io/langgraph/)
 
-Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts - 195 offline tests, SQLite 7-day deduplication, LangGraph orchestration, env-driven model routing, Pydantic v2 guardrails, Promptfoo golden evaluations.
+Autonomous research-to-draft pipeline for technical LinkedIn/X content. Researches AI/ML trends from keyless sources (Hacker News, ArXiv, Hugging Face Papers, RSS), writes grounded drafts, enforces deterministic anti-slop and factuality gates before any LLM critique, publishes via modular adapters (local queue or live API), and verifies receipts - 198 offline tests, SQLite 7-day deduplication, LangGraph orchestration, env-driven model routing, Pydantic v2 guardrails, Promptfoo golden evaluations.
 
 ---
 
@@ -75,9 +75,33 @@ cp .env.example .env
 uv run python -m src.graph.workflow --dry-run
 ```
 
+### Dry-Run Output (verified)
+
+Real terminal output from running the dry-run workflow against the bundled fixture trends:
+
+```
+[START] Content Engine V1 workflow (dry_run=True)
+   Run ID: e0f42981ef2a
+
+[COMPLETE] Workflow Complete
+   Final Node: COMPLETED
+   Trends Researched: 5
+   Content Plan: LangGraph v0.2: Stateful Multi-Agent Orchestration
+   Drafts Generated: 2
+   Critique Passed: True
+   Retry Count: 1
+   Published: 2
+   Verified: 2
+   Errors: ['DRY_RUN']
+```
+
+The `Errors: ['DRY_RUN']` line is expected — it is the dry-run marker, not a failure.
+
 ---
 
-## Provider Configuration
+---
+
+## Model Routing & Configuration
 
 | Variable | Purpose | Example | Required |
 |----------|---------|---------|----------|
@@ -119,44 +143,36 @@ litellm --config litellm-config.yaml --port 4000
 | `uv run python -m src.cli stats` | Pipeline dashboard: pass rate, retries, scores, sources, outbox |
 | `uv run python -m src.cli purge-dry-runs` | Delete legacy `--dry-run`/mock receipts from SQLite |
 
-### Example: `stats` Output
+### Example: `stats` Output (illustrative)
+
+The figures below show the report format; exact counts vary per run and are not
+reproduced from a fresh clone.
 
 ```
 CONTENT ENGINE V1 - PIPELINE PERFORMANCE
 ============================================================
-Total Runs:          42
-Completed:           38
-Failed (Critique):   4
-Pass Rate:           90.5%
-Avg Retry Count:     0.73
+Total Runs:          0
+Completed:           0
+Failed (Critique):   0
+Pass Rate:           0.0%
+Avg Retry Count:     0.0
 
 AVG CRITIQUE SCORES:
 ------------------------------------------------------------
-  grounding          0.87
-  fluff              0.92
-  length             0.95
-  tone               0.89
-  factuality         0.91
+  grounding          0.00
+  fluff              0.00
+  length             0.00
+  tone               0.00
+  factuality         0.00
 
 TOP SOURCE PLATFORMS:
 ------------------------------------------------------------
-  arxiv              18
-  hackernews         12
-  blog               8
-  reddit             4
 
 OUTBOX STATUS:
 ------------------------------------------------------------
-  queued             12
-  published          26
-  failed             2
 
 RECENT RUNS (last 10):
 ------------------------------------------------------------
-  2026-12-05T08:30:15  a1b2c3d4e5f6  COMPLETED
-    Topic: LangGraph v0.3: Conditional edges and human-in-the-loop...
-    Drafts: 2  Published: 2  Verified: 2
-  ...
 ```
 
 ---
@@ -188,9 +204,25 @@ Only drafts passing the deterministic gate reach the LLM critic, which then focu
 
 ---
 
+## Design Decisions & Known Limitations
+
+**Design decisions (grounded in observed code):**
+- **LangGraph state machine**: The workflow (`researcher → supervisor → creator ⇄ critic → publisher → verifier`) is compiled as a LangGraph `StateGraph` so each stage is a discrete, observable node with conditional retry routing.
+- **Dry-run default, zero network**: `MockLLMClient` returns deterministic fixtures; all research adapters are bypassed in dry-run, so `uv run python -m src.graph.workflow --dry-run` makes no live calls.
+- **Deterministic pre-gate before LLM critique**: `src/utils/anti_slop.py` checks fluff, emoji/hashtag limits, broetry, anchors, and length before any LLM critique, cutting token spend and blocking slop early.
+- **SQLite 7-day deduplication**: `content_hash` plus a URL/title window prevents re-processing the same trend across daily runs.
+- **No phantom publishes**: A failed critique routes to `FAILED_CRITIQUE → END`, never to the Publisher.
+
+**Known limitations (observed):**
+- **Dry-run mock vs live boundary**: The dry-run mock LLM is the only path exercised without API keys; live mode requires a running LiteLLM proxy and configured provider keys, and is not covered by the offline test suite.
+- **Partial source failure reporting**: Recoverable fetch/parse errors from research sources are recorded on `EngineState.source_errors`, but the dry-run path does not populate it (no live sources are contacted).
+- **Transitive dependency alerts**: `orjson` is a transitive dependency flagged by `pip-audit`; the fix depends on `langchain`/`langsmith` or `orjson` shipping an update and remains open upstream.
+
+---
+
 ## Testing & CI
 
-- **195 offline unit tests** (zero live network calls) - all adapters mocked via `conftest.py` fixtures
+- **198 offline unit tests** (zero live network calls) - all adapters mocked via `conftest.py` fixtures
 - **Ruff linting** - `uv run ruff check .` enforces consistent style
 - **Security scans** - `bandit -r src -ll`, `pip-audit -r requirements.txt`
 - **Promptfoo golden evaluations** - 30-case dataset, `temperature: 0`, file:// Jinja2 prompts
@@ -201,7 +233,7 @@ Only drafts passing the deterministic gate reach the LLM critic, which then focu
 uv run ruff check .
 uv run ruff format --check .
 
-# Tests (195 tests, zero network calls)
+# Tests (198 tests, zero network calls)
 uv run pytest -v --tb=short
 
 # Security
@@ -219,7 +251,7 @@ uv run python -m src.graph.workflow --dry-run
 
 ---
 
-## Project Structure
+## Repository Layout
 
 ```
 content-engine-v1/
@@ -249,7 +281,7 @@ content-engine-v1/
 |   |--  schemas/models.py         # Pydantic v2 models (TrendBrief, ContentPlan, DraftAsset, etc.)
 |   |--  storage/db.py             # SQLite persistence + deduplication
 |   +--  utils/                    # LLM client, anti-slop linter, metrics
-|--  tests/                        # 195 pytest tests (offline, zero network)
+|--  tests/                        # 198 pytest tests (offline, zero network)
 |--  .env.example                  # Documented required environment variables (synthetic placeholders)
 |--  .gitignore                    # Ignores .env, data/, *.db, logs/, outbox/, drafts/, GEMINI.md, caches
 |--  .python-version               # Python 3.12
