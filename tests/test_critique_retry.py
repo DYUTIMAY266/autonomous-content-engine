@@ -406,7 +406,13 @@ class TestCriticScoringAndFeedback:
             draft_id=draft.id,
             passed=False,
             issues=["Fluff detected"],
-            score_breakdown={"grounding": 1.0, "fluff": 0.5, "length": 1.0, "tone": 1.0, "factuality": 1.0},
+            score_breakdown={
+                "grounding": 1.0,
+                "fluff": 0.5,
+                "length": 1.0,
+                "tone": 1.0,
+                "factuality": 1.0,
+            },
             retry_count=0,
             feedback_summary="Approved for publishing",  # This should be overridden
         )
@@ -423,9 +429,13 @@ class TestCriticScoringAndFeedback:
         assert result_state.critique_result.passed is False
         feedback = result_state.critique_result.feedback_summary
         # Should NOT say "Approved for publishing"
-        assert "Approved" not in feedback, f"Feedback should not say 'Approved': {feedback}"
+        assert "Approved" not in feedback, (
+            f"Feedback should not say 'Approved': {feedback}"
+        )
         # Should mention failing dimension (fluff)
-        assert "fluff" in feedback.lower(), f"Feedback should mention failing dimension: {feedback}"
+        assert "fluff" in feedback.lower(), (
+            f"Feedback should mention failing dimension: {feedback}"
+        )
 
     @pytest.mark.asyncio
     async def test_tone_score_parsed_from_llm(self):
@@ -444,7 +454,11 @@ class TestCriticScoringAndFeedback:
             trend_brief=brief,
             angle="Technical deep dive into new ML architecture",
             target_platforms=[Platform.LINKEDIN],
-            key_points=["Novel attention mechanism", "50% latency reduction", "Scalable to 1T params"],
+            key_points=[
+                "Novel attention mechanism",
+                "50% latency reduction",
+                "Scalable to 1T params",
+            ],
             priority=8,
         )
         # A well-written technical draft
@@ -468,7 +482,13 @@ class TestCriticScoringAndFeedback:
             draft_id=draft.id,
             passed=True,
             issues=[],
-            score_breakdown={"grounding": 0.9, "fluff": 0.95, "length": 1.0, "tone": 0.9, "factuality": 0.95},
+            score_breakdown={
+                "grounding": 0.9,
+                "fluff": 0.95,
+                "length": 1.0,
+                "tone": 0.9,
+                "factuality": 0.95,
+            },
             retry_count=0,
             feedback_summary="Well-written technical draft with concrete details",
         )
@@ -485,4 +505,77 @@ class TestCriticScoringAndFeedback:
         assert result_state.critique_result.passed is True
         # Tone score should come from deterministic check (not be 0.0)
         tone_score = result_state.critique_result.score_breakdown.get("tone", 0.0)
-        assert tone_score >= 0.7, f"Tone score should be >= 0.7 for technical draft, got {tone_score}"
+        assert tone_score >= 0.7, (
+            f"Tone score should be >= 0.7 for technical draft, got {tone_score}"
+        )
+
+
+class TestCriticNegative:
+    """Negative tests for the critic node: malformed input and retry exhaustion."""
+
+    @pytest.mark.asyncio
+    async def test_critic_malformed_llm_json_handled_cleanly(self, monkeypatch):
+        """A malformed LLM JSON response must not crash the critic; it degrades to deterministic-only."""
+
+        from src.schemas.models import ContentPlan, ContentType, DraftAsset
+
+        brief = TrendBrief.create(
+            title="Test Trend",
+            summary="LangGraph v0.2 adds StateGraph with throughput of 500 req/s.",
+            source_url="https://example.com/test",
+            source_platform="blog",
+        )
+        plan = ContentPlan(
+            trend_brief=brief,
+            angle="Test angle",
+            target_platforms=[Platform.LINKEDIN],
+            key_points=["StateGraph", "500 req/s"],
+            priority=5,
+        )
+        # Clean draft that passes deterministic checks, so the LLM error surfaces.
+        draft = DraftAsset(
+            content_plan_id=brief.content_hash,
+            platform=Platform.LINKEDIN,
+            content_type=ContentType.LINKEDIN_POST,
+            text="LangGraph v0.2 adds StateGraph for deterministic workflows, tested at 500 req/s.",
+            character_count=82,
+            version=1,
+        )
+        state = EngineState(content_plan=plan, current_draft=draft, errors=["DRY_RUN"])
+
+        # Simulate the LLM raising on malformed/unparseable JSON.
+        async def _raise(*args, **kwargs):
+            raise ValueError("malformed JSON from LLM")
+
+        class _MockClient:
+            acall_reason = _raise
+
+        monkeypatch.setattr(
+            "src.nodes.critic.get_llm_client", lambda *args, **kwargs: _MockClient()
+        )
+        monkeypatch.setattr(
+            "src.nodes.critic.insert_critique_result", lambda *args: None
+        )
+
+        result_state = await critic_node(state)
+
+        assert result_state.critique_result is not None
+        assert result_state.critique_result.passed is True
+        assert "LLM critique unavailable" in result_state.critique_result.feedback_summary
+
+    def test_retry_exhaustion_routes_to_end_no_phantom_publish(self):
+        """At max retries, should_retry_creator returns FAILED_CRITIQUE (END), never publisher."""
+        state = EngineState()
+        state.critique_result = CritiqueResult(
+            draft_id="draft123",
+            passed=False,
+            issues=["Persistent anti-slop violations"],
+            score_breakdown={"fluff": 0.3},
+            retry_count=2,
+            feedback_summary="Max retries reached",
+        )
+        state.retry_count = 2
+
+        next_node = should_retry_creator(state)
+        assert next_node == "FAILED_CRITIQUE"
+        assert next_node != "publisher"
