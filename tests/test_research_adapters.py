@@ -514,3 +514,38 @@ class TestDryRunZeroNetwork:
         assert not called_live
         assert len(result_state.trend_briefs) == len(FIXTURE_TRENDS)
         assert result_state.trend_briefs[0].title == FIXTURE_TRENDS[0]["title"]
+
+
+class TestSourceErrors:
+    """Tests that research source failures are recorded in source_errors instead of silently dropped."""
+
+    @pytest.mark.asyncio
+    async def test_orchestrator_records_source_error(self, monkeypatch):
+        """A failing research source records "<source>: <ExceptionType>: <message>" in errors."""
+        from src.research import ResearchOrchestrator
+
+        async def _failing_hn(*args, **kwargs):
+            raise httpx.RequestError("boom", request=MagicMock())
+
+        async def _empty(*args, **kwargs):
+            return []
+
+        monkeypatch.setattr("src.research.fetch_hn_trends", _failing_hn)
+        monkeypatch.setattr("src.research.fetch_hf_papers", _empty)
+        monkeypatch.setattr("src.research.fetch_blogs_trends", _empty)
+        monkeypatch.setattr("src.research.fetch_arxiv_trends", _empty)
+        monkeypatch.setattr("src.research.fetch_agent_reach_trends", _empty)
+
+        async def _enrich(items, **kwargs):
+            return items
+
+        monkeypatch.setattr("src.research.enrich_top_trends", _enrich)
+
+        errors: list[str] = []
+        orchestrator = ResearchOrchestrator(max_candidates=10, top_enrich=0)
+        results = await orchestrator.gather(
+            dedup_against_db=False, save_to_db=False, errors=errors
+        )
+
+        assert results == []
+        assert any("Hacker News" in e and "RequestError" in e for e in errors), errors

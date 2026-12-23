@@ -63,6 +63,7 @@ async def fetch_blog_feed(
     feed_meta: dict[str, str],
     client: httpx.AsyncClient,
     limit: int = 5,
+    errors: list[str] | None = None,
 ) -> list[TrendBrief]:
     """Fetch entries from a single blog RSS/Atom feed."""
     briefs: list[TrendBrief] = []
@@ -110,6 +111,8 @@ async def fetch_blog_feed(
 
     except Exception as e:  # noqa: BLE001
         logger.warning("Failed to fetch/parse blog feed %s: %s", feed_url, e)
+        if errors is not None:
+            errors.append(f"blog: {type(e).__name__}: {e}")
 
     return briefs
 
@@ -118,6 +121,7 @@ async def fetch_blogs_trends(
     feeds: list[dict[str, str]] | None = None,
     limit_per_feed: int = 5,
     client: httpx.AsyncClient | None = None,
+    errors: list[str] | None = None,
 ) -> list[TrendBrief]:
     """
     Fetch trending posts across top AI/ML engineering blogs.
@@ -132,12 +136,17 @@ async def fetch_blogs_trends(
         should_close_client = True
 
     try:
-        tasks = [fetch_blog_feed(f, client, limit=limit_per_feed) for f in target_feeds]
+        tasks = [
+            fetch_blog_feed(f, client, limit=limit_per_feed, errors=errors)
+            for f in target_feeds
+        ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
         for feed_meta, res in zip(target_feeds, results, strict=False):
             if isinstance(res, Exception):
                 logger.warning("Blog feed %s failed: %s", feed_meta["name"], res)
+                if errors is not None:
+                    errors.append(f"blog: {type(res).__name__}: {res}")
             elif isinstance(res, list):
                 briefs.extend(res)
 

@@ -226,6 +226,7 @@ class EngineState(BaseModel):
     # Research phase
     trend_briefs: list[TrendBrief] = Field(default_factory=list)
     selected_trend: TrendBrief | None = None
+    source_errors: list[str] = Field(default_factory=list)
 
     # Planning phase
     content_plan: ContentPlan | None = None
