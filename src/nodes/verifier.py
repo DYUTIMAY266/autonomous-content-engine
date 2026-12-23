@@ -11,16 +11,9 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import UTC, datetime
-from urllib.parse import urlparse
-
-import httpx
 
 from src.schemas.models import EngineState, PublishReceipt, VerificationReport
 from src.storage.db import insert_verification_report
-
-VERIFICATION_DELAY_SECONDS = 15
-HTTP_TIMEOUT_SECONDS = 10
-CONTENT_MATCH_THRESHOLD = 0.7  # Fuzzy match ratio
 
 
 async def verifier_node(state: EngineState) -> EngineState:
@@ -67,83 +60,6 @@ async def _verify_receipt(receipt: PublishReceipt) -> VerificationReport:
         verified_at=datetime.now(UTC),
         latency_ms=latency_ms,
     )
-
-
-# --- Day 6+ Real Verification (Stubs) ---
-
-
-class RealVerifier:
-    """
-    Day 6: Real implementation using HTTPX + Playwright.
-    """
-
-    def __init__(self, delay_seconds: int = VERIFICATION_DELAY_SECONDS):
-        self.delay_seconds = delay_seconds
-
-    async def verify(self, receipt: PublishReceipt) -> VerificationReport:
-        start_time = time.perf_counter()
-
-        # Wait for propagation
-        await asyncio.sleep(self.delay_seconds)
-
-        # HTTP check
-        http_status, content_match, error = await self._http_check(receipt)
-
-        # Screenshot (Playwright)
-        screenshot_path = None
-        if http_status == 200:
-            screenshot_path = await self._capture_screenshot(receipt.post_url)
-
-        latency_ms = int((time.perf_counter() - start_time) * 1000)
-
-        return VerificationReport(
-            publish_receipt_id=receipt.id,
-            verified=(http_status == 200 and content_match),
-            http_status=http_status,
-            content_match=content_match,
-            screenshot_path=screenshot_path,
-            error_message=error,
-            verified_at=datetime.now(UTC),
-            latency_ms=latency_ms,
-        )
-
-    async def _http_check(
-        self, receipt: PublishReceipt
-    ) -> tuple[int, bool, str | None]:
-        """Fetch live URL and check content matches draft."""
-        try:
-            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-                resp = await client.get(receipt.post_url, follow_redirects=True)
-                http_status = resp.status_code
-
-                if http_status != 200:
-                    return http_status, False, f"HTTP {http_status}"
-
-                # Fuzzy content match (Day 6: implement with difflib or similar)
-                # For now, assume match if page loads
-                content_match = True
-                return http_status, content_match, None
-
-        except httpx.TimeoutException:
-            return 0, False, "Timeout"
-        except httpx.RequestError as e:
-            return 0, False, f"Request error: {e}"
-
-    async def _capture_screenshot(self, url: str) -> str | None:
-        """Capture screenshot via Playwright."""
-        try:
-            from playwright.async_api import async_playwright
-
-            async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True)
-                page = await browser.new_page(viewport={"width": 1280, "height": 720})
-                await page.goto(url, wait_until="networkidle", timeout=30000)
-                path = f"artifacts/verify_{urlparse(url).netloc}_{int(time.time())}.png"
-                await page.screenshot(path=path, full_page=True)
-                await browser.close()
-                return path
-        except BaseException:  # noqa: BLE001
-            return None
 
 
 # CLI for standalone testing

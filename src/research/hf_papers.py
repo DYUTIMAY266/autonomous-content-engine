@@ -23,6 +23,7 @@ DEFAULT_TIMEOUT = 15.0
 async def fetch_hf_papers(
     limit: int = DEFAULT_LIMIT,
     client: httpx.AsyncClient | None = None,
+    errors: list[str] | None = None,
 ) -> list[TrendBrief]:
     """
     Fetch trending AI/ML papers from Hugging Face Daily Papers API.
@@ -41,6 +42,10 @@ async def fetch_hf_papers(
             logger.warning(
                 "HF Daily Papers API returned status %s", response.status_code
             )
+            if errors is not None:
+                errors.append(
+                    f"hf_papers: HTTPError: HF Daily Papers API returned status {response.status_code}"
+                )
             return briefs
 
         data = response.json()
@@ -109,12 +114,18 @@ async def fetch_hf_papers(
 
             except Exception as e:  # noqa: BLE001
                 logger.warning("Failed to parse HF paper: %s", e)
+                if errors is not None:
+                    errors.append(f"hf_papers: {type(e).__name__}: {e}")
                 continue
 
     except httpx.HTTPError as e:
         logger.warning("HF Daily Papers HTTP error: %s", e)
+        if errors is not None:
+            errors.append(f"hf_papers: {type(e).__name__}: {e}")
     except Exception as e:  # noqa: BLE001
         logger.warning("HF Daily Papers unexpected error: %s", e)
+        if errors is not None:
+            errors.append(f"hf_papers: {type(e).__name__}: {e}")
     finally:
         if should_close_client:
             await client.aclose()

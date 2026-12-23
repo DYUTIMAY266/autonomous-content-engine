@@ -30,6 +30,7 @@ async def fetch_arxiv_trends(
     max_results: int = DEFAULT_MAX_RESULTS,
     rate_limit_delay: float = RATE_LIMIT_SECONDS,
     client: httpx.AsyncClient | None = None,
+    errors: list[str] | None = None,
 ) -> list[TrendBrief]:
     """
     Query the ArXiv Atom API for recent AI/CL/LG preprints.
@@ -107,11 +108,15 @@ async def fetch_arxiv_trends(
 
             except (httpx.RequestError, httpx.TimeoutException) as exc:
                 logger.warning("ArXiv request failed for query '%s': %s", query, exc)
+                if errors is not None:
+                    errors.append(f"arxiv: {type(exc).__name__}: {exc}")
                 continue
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "Unexpected error fetching ArXiv query '%s': %s", query, exc
                 )
+                if errors is not None:
+                    errors.append(f"arxiv: {type(exc).__name__}: {exc}")
                 continue
     finally:
         if should_close_client:

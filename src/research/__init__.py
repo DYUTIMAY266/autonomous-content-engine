@@ -59,6 +59,7 @@ class ResearchOrchestrator:
         dedup_against_db: bool = True,
         save_to_db: bool = True,
         include_reddit: bool = False,
+        errors: list[str] | None = None,
     ) -> list[TrendBrief]:
         """
         Fetch from all sources in parallel with fault tolerance.
@@ -66,10 +67,10 @@ class ResearchOrchestrator:
         Returns top enriched, validated TrendBrief objects.
         """
         tasks = [
-            fetch_hn_trends(),
-            fetch_hf_papers(),
-            fetch_blogs_trends(),
-            fetch_arxiv_trends(),
+            fetch_hn_trends(errors=errors),
+            fetch_hf_papers(errors=errors),
+            fetch_blogs_trends(errors=errors),
+            fetch_arxiv_trends(errors=errors),
             fetch_agent_reach_trends(),
         ]
         sources = [
@@ -90,6 +91,8 @@ class ResearchOrchestrator:
         for src_name, result in zip(sources, results, strict=False):
             if isinstance(result, Exception):
                 logger.warning("Research source %s failed: %s", src_name, result)
+                if errors is not None:
+                    errors.append(f"{src_name}: {type(result).__name__}: {result}")
             elif isinstance(result, list):
                 raw_briefs.extend(result)
             else:
@@ -124,6 +127,7 @@ class ResearchOrchestrator:
             candidates,
             top_n=self.top_enrich,
             timeout=self.crawler_timeout,
+            errors=errors,
         )
 
         # Persist to database if requested
@@ -140,6 +144,7 @@ async def gather_live_trends(
     dedup_against_db: bool = True,
     save_to_db: bool = True,
     include_reddit: bool = False,
+    errors: list[str] | None = None,
 ) -> list[TrendBrief]:
     """Convenience wrapper for ResearchOrchestrator.gather."""
     orchestrator = ResearchOrchestrator(
@@ -150,6 +155,7 @@ async def gather_live_trends(
         dedup_against_db=dedup_against_db,
         save_to_db=save_to_db,
         include_reddit=include_reddit,
+        errors=errors,
     )
 
 

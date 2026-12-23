@@ -57,6 +57,7 @@ async def fetch_hn_trends(
     window_hours: int = DEFAULT_WINDOW_HOURS,
     limit_per_query: int = 10,
     client: httpx.AsyncClient | None = None,
+    errors: list[str] | None = None,
 ) -> list[TrendBrief]:
     """
     Query the HN Algolia API for recent AI/ML stories.
@@ -144,11 +145,15 @@ async def fetch_hn_trends(
                 logger.warning(
                     "HN Algolia request failed for query '%s': %s", query, exc
                 )
+                if errors is not None:
+                    errors.append(f"hackernews: {type(exc).__name__}: {exc}")
                 continue
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "Unexpected error querying HN Algolia for '%s': %s", query, exc
                 )
+                if errors is not None:
+                    errors.append(f"hackernews: {type(exc).__name__}: {exc}")
                 continue
     finally:
         if should_close_client:

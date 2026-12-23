@@ -142,6 +142,7 @@ async def researcher_node(state: EngineState) -> EngineState:
             dedup_against_db=True,
             save_to_db=True,
             include_reddit=False,  # Disabled by default to avoid 403/429
+            errors=state.source_errors,
         )
         state.trend_briefs = [
             b for b in live_briefs if _is_ai_ml_related(b.title, b.summary)

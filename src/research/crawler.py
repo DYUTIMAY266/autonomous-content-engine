@@ -37,7 +37,9 @@ def extract_clean_text_from_html(html: str, max_chars: int = DEFAULT_MAX_CHARS) 
 
 
 async def _fetch_via_crawl4ai(
-    url: str, max_chars: int = DEFAULT_MAX_CHARS
+    url: str,
+    max_chars: int = DEFAULT_MAX_CHARS,
+    errors: list[str] | None = None,
 ) -> str | None:
     """Attempt to crawl using optional crawl4ai package if installed."""
     try:
@@ -60,6 +62,8 @@ async def _fetch_via_crawl4ai(
                 return cleaned[:max_chars]
     except Exception as exc:  # noqa: BLE001
         logger.warning("crawl4ai failed for %s (%s); falling back to httpx.", url, exc)
+        if errors is not None:
+            errors.append(f"crawler: {type(exc).__name__}: {exc}")
     return None
 
 
@@ -67,6 +71,7 @@ def _fetch_via_httpx_sync(
     url: str,
     timeout: float = DEFAULT_TIMEOUT,
     max_chars: int = DEFAULT_MAX_CHARS,
+    errors: list[str] | None = None,
 ) -> str | None:
     """Fallback synchronous fetch using httpx.get + BeautifulSoup."""
     try:
@@ -91,9 +96,13 @@ def _fetch_via_httpx_sync(
         return text or None
     except (httpx.RequestError, httpx.TimeoutException) as exc:
         logger.warning("Crawler fallback request failed for %s: %s", url, exc)
+        if errors is not None:
+            errors.append(f"crawler: {type(exc).__name__}: {exc}")
         return None
     except Exception as exc:  # noqa: BLE001
         logger.warning("Unexpected crawler fallback error for %s: %s", url, exc)
+        if errors is not None:
+            errors.append(f"crawler: {type(exc).__name__}: {exc}")
         return None
 
 
@@ -101,16 +110,17 @@ async def fetch_article_text(
     url: str,
     timeout: float = DEFAULT_TIMEOUT,
     max_chars: int = DEFAULT_MAX_CHARS,
+    errors: list[str] | None = None,
 ) -> str | None:
     """
     Fetch and clean article text for a URL.
     Tries crawl4ai if available, otherwise falls back to httpx.get + BeautifulSoup.
     """
-    text = await _fetch_via_crawl4ai(url, max_chars=max_chars)
+    text = await _fetch_via_crawl4ai(url, max_chars=max_chars, errors=errors)
     if text:
         return text
     return await asyncio.to_thread(
-        _fetch_via_httpx_sync, url, timeout=timeout, max_chars=max_chars
+        _fetch_via_httpx_sync, url, timeout=timeout, max_chars=max_chars, errors=errors
     )
 
 
@@ -119,6 +129,7 @@ async def enrich_top_trends(
     top_n: int = 3,
     timeout: float = DEFAULT_TIMEOUT,
     max_chars: int = DEFAULT_MAX_CHARS,
+    errors: list[str] | None = None,
 ) -> list[TrendBrief]:
     """
     Enrich the top N ranked TrendBrief items with full article text while keeping
@@ -129,7 +140,9 @@ async def enrich_top_trends(
 
     target_count = min(top_n, len(briefs))
     tasks = [
-        fetch_article_text(brief.source_url, timeout=timeout, max_chars=max_chars)
+        fetch_article_text(
+            brief.source_url, timeout=timeout, max_chars=max_chars, errors=errors
+        )
         for brief in briefs[:target_count]
     ]
     fetched_texts = await asyncio.gather(*tasks, return_exceptions=True)
@@ -138,6 +151,11 @@ async def enrich_top_trends(
     for idx, brief in enumerate(briefs):
         if idx < target_count:
             result = fetched_texts[idx]
+            if isinstance(result, Exception):
+                if errors is not None:
+                    errors.append(f"crawler: {type(result).__name__}: {result}")
+                enriched.append(brief)
+                continue
             if isinstance(result, str) and result.strip():
                 enriched_summary = result.strip()[:max_chars]
                 enriched.append(brief.model_copy(update={"summary": enriched_summary}))

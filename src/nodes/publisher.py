@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import UTC, datetime
 
 from src.publishers import LinkedInPublisher, XPublisher
 from src.publishers.base import PublishReceipt as BasePublishReceipt
@@ -95,6 +94,9 @@ async def publisher_node(state: EngineState) -> EngineState:
     return state
 
 
+# CLI for standalone testing
+
+
 def _convert_receipt(
     base_receipt: BasePublishReceipt, draft: DraftAsset
 ) -> PublishReceipt:
@@ -119,45 +121,6 @@ def _convert_receipt(
             "status": status_map.get(base_receipt.status, "unknown"),
             "draft_version": draft.version,
             "publisher_mode": base_receipt.raw_response.get("mode", "unknown"),
-        },
-    )
-
-
-# --- Legacy Mock Publisher (for backward compatibility in tests) ---
-
-
-async def _mock_publish(draft: DraftAsset) -> PublishReceipt:
-    """
-    Legacy mock publisher for dry-run mode.
-    Kept for backward compatibility with existing tests.
-    """
-    import asyncio
-
-    await asyncio.sleep(0.1)  # Simulate network latency
-
-    # Generate platform-appropriate fake IDs
-    if draft.platform == Platform.LINKEDIN:
-        post_id = f"urn:li:share:{uuid.uuid4().hex[:16]}"
-        post_url = f"https://www.linkedin.com/feed/update/{post_id}/"
-    elif draft.platform == Platform.X:
-        post_id = str(uuid.uuid4().int >> 64)  # Twitter-style snowflake-ish
-        post_url = f"https://x.com/user/status/{post_id}"
-    else:
-        post_id = uuid.uuid4().hex[:16]
-        post_url = f"https://example.com/post/{post_id}"
-
-    return PublishReceipt(
-        id=uuid.uuid4().hex[:12],
-        draft_id=draft.id,
-        platform=draft.platform,
-        post_id=post_id,
-        post_url=post_url,
-        published_at=datetime.now(UTC),
-        raw_response={
-            "mock": True,
-            "platform": draft.platform.value,
-            "status": "published",
-            "draft_version": draft.version,
         },
     )
 

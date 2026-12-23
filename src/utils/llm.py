@@ -151,7 +151,8 @@ class MockLLMClient:
                 "choices": [
                     {
                         "message": {
-                            "content": "Mock fast model response for: " + user_content[:100],
+                            "content": "Mock fast model response for: "
+                            + user_content[:100],
                             "role": "assistant",
                         }
                     }
@@ -211,9 +212,9 @@ class MockLLMClient:
                                         {
                                             "platform": "linkedin",
                                             "content_type": "linkedin_post",
-                                            "text": "🚀 LangGraph vs AutoGen vs CrewAI: Choosing the right multi-agent framework\n\nAfter building production systems with all three, here's my breakdown:\n\n🔹 LangGraph: Stateful, deterministic, perfect for workflows with clear steps\n🔹 AutoGen: Conversational, flexible, great for open-ended problem solving\n🔹 CrewAI: High-level, fast to prototype, but less control over execution\n\nKey insight: Match the framework to your control needs, not just hype.\n\n#AIAgents #LangGraph #AutoGen #CrewAI #MultiAgentSystems",
+                                            "text": "LangGraph vs AutoGen vs CrewAI: Choosing the right multi-agent framework\n\nAfter building production systems with all three, here is the breakdown:\n\n- LangGraph: Stateful, deterministic, perfect for workflows with clear steps\n- AutoGen: Conversational, flexible, great for open-ended problem solving\n- CrewAI: High-level, fast to prototype, but less control over execution\n\nKey insight: Match the framework to your control needs, not just hype.\n\n#LangGraph #AutoGen #CrewAI",
                                             "media_paths": [],
-                                            "character_count": 580,
+                                            "character_count": 472,
                                         },
                                         {
                                             "platform": "x",
@@ -548,7 +549,9 @@ class LLMClient:
                 return response_model.model_validate_json(content)
             return content
         except (KeyError, IndexError, ValidationError, json.JSONDecodeError) as e:
-            raise ValueError(f"Failed to parse LLM response: {e}\nResponse: {safe_log(str(response))}")
+            raise ValueError(
+                f"Failed to parse LLM response: {e}\nResponse: {safe_log(str(response))}"
+            )
 
     @property
     def mock_call_log(self) -> list[dict[str, Any]]:
