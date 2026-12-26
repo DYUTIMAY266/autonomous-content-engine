@@ -59,7 +59,7 @@ jsonpointer==3.12
     # via
     #   jsonpatch
     #   langchain-core
-langchain-core==1.9.4
+langchain-core==1.9.6
     # via
     #   content-engine-v1 (pyproject.toml)
     #   langgraph
