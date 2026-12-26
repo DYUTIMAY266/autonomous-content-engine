@@ -55,7 +55,7 @@ jiter==0.19.0
     # via openai
 jsonpatch==1.49
     # via langchain-core
-jsonpointer==3.12
+jsonpointer==3.13
     # via
     #   jsonpatch
     #   langchain-core
