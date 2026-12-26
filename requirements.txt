@@ -39,7 +39,7 @@ httpx==0.29.0
     #   content-engine-v1 (pyproject.toml)
     #   langchain-core
     #   langgraph-sdk
-httpx2==2.18.1
+httpx2==2.18.2
     # via
     #   langsmith
     #   openai
